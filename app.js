@@ -3,6 +3,8 @@
    Link-promotion features: promo banner, follow links, product promo URLs
    5-language translator, visitor/marketer/admin gating,
    no business data in localStorage.
+   Repair pass: working modals, real CRUD, auth feedback,
+   settings upsert by fixed id, product input sync, logout.
 ============================================================ */
 
 const SUPABASE_URL = window.SUPABASE_URL
@@ -21,9 +23,12 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY || SUPABASE_URL.includes('YOUR_PROJECT')
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
 
 /* ===== State ===== */
+const SETTINGS_ID = '00000000-0000-0000-0000-000000000001'
 let currentLang = localStorage.getItem('wmh_lang') || 'en'
 let profile = null
+let settingsId = SETTINGS_ID
 let products = []
+let campaigns = []
 let settings = {
   tagline: "Marketing Division · Advertise · Campaigns · Leads",
   ann_title: "Welcome to the Marketing Hub",
@@ -50,7 +55,8 @@ const langData = {
     adminTitle: "⚙ Admin Settings", lblPromoText: "Promo Banner Text", lblPromoUrl: "Promo Banner URL",
     lblTagline: "Tagline", lblAnnTitle: "Announcement Title", lblAnnDesc: "Announcement Description",
     lblDisclaimer: "Legal Disclaimer", lblTg: "Telegram URL", lblWa: "WhatsApp URL", lblShare: "Share URL",
-    saveSettings: "💾 Save Settings"
+    saveSettings: "💾 Save Settings",
+    logout: "Sign Out", forgot: "Forgot password?"
   },
   th: {
     brandTag: "ฝ่ายการตลาด · โฆษณา · แคมเปญ · ลีด",
@@ -67,7 +73,8 @@ const langData = {
     adminTitle: "⚙ ตั้งค่าผู้ดูแล", lblPromoText: "ข้อความแบนเนอร์โปรโมท", lblPromoUrl: "ลิงก์แบนเนอร์โปรโมท",
     lblTagline: "สโลแกน", lblAnnTitle: "หัวข้อประกาศ", lblAnnDesc: "รายละเอียดประกาศ",
     lblDisclaimer: "ข้อจำกัดความรับผิด", lblTg: "ลิงก์ Telegram", lblWa: "ลิงก์ WhatsApp", lblShare: "ลิงก์แชร์",
-    saveSettings: "💾 บันทึกการตั้งค่า"
+    saveSettings: "💾 บันทึกการตั้งค่า",
+    logout: "ออกจากระบบ", forgot: "ลืมรหัสผ่าน?"
   },
   vi: {
     brandTag: "Phòng Marketing · Quảng cáo · Chiến dịch · Leads",
@@ -84,7 +91,8 @@ const langData = {
     adminTitle: "⚙ Cài đặt Admin", lblPromoText: "Văn bản Banner Khuyến mãi", lblPromoUrl: "URL Banner Khuyến mãi",
     lblTagline: "Thẻ ngữ", lblAnnTitle: "Tiêu đề thông báo", lblAnnDesc: "Mô tả thông báo",
     lblDisclaimer: "Bản miễn trách nhiệm pháp lý", lblTg: "URL Telegram", lblWa: "URL WhatsApp", lblShare: "URL chia sẻ",
-    saveSettings: "💾 Lưu cài đặt"
+    saveSettings: "💾 Lưu cài đặt",
+    logout: "Đăng xuất", forgot: "Quên mật khẩu?"
   },
   ms: {
     brandTag: "Bahagian Pemasaran · Iklan · Kempen · Leads",
@@ -101,7 +109,8 @@ const langData = {
     adminTitle: "⚙ Tetapan Admin", lblPromoText: "Teks Banner Promosi", lblPromoUrl: "URL Banner Promosi",
     lblTagline: "Tagline", lblAnnTitle: "Tajuk Pengumuman", lblAnnDesc: "Keterangan Pengumuman",
     lblDisclaimer: "Penafian Undang-undang", lblTg: "URL Telegram", lblWa: "URL WhatsApp", lblShare: "URL Kongsi",
-    saveSettings: "💾 Simpan Tetapan"
+    saveSettings: "💾 Simpan Tetapan",
+    logout: "Log keluar", forgot: "Lupa kata laluan?"
   },
   id: {
     brandTag: "Divisi Pemasaran · Iklan · Kampanye · Leads",
@@ -118,12 +127,48 @@ const langData = {
     adminTitle: "⚙ Pengaturan Admin", lblPromoText: "Teks Banner Promosi", lblPromoUrl: "URL Banner Promosi",
     lblTagline: "Tagline", lblAnnTitle: "Judul Pengumuman", lblAnnDesc: "Deskripsi Pengumuman",
     lblDisclaimer: "Penafian Hukum", lblTg: "URL Telegram", lblWa: "URL WhatsApp", lblShare: "URL Bagikan",
-    saveSettings: "💾 Simpan Pengaturan"
+    saveSettings: "💾 Simpan Pengaturan",
+    logout: "Keluar", forgot: "Lupa kata sandi?"
   }
 }
 
 function t(key) {
   return (langData[currentLang] && langData[currentLang][key]) || (langData.en[key]) || key
+}
+
+/* ===== Helpers ===== */
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ))
+}
+
+function toast(msg, kind) {
+  let box = document.getElementById('toastBox')
+  if (!box) {
+    box = document.createElement('div')
+    box.id = 'toastBox'
+    document.body.appendChild(box)
+  }
+  const el = document.createElement('div')
+  el.className = 'toast' + (kind === 'error' ? ' error' : '')
+  el.textContent = msg
+  box.appendChild(el)
+  setTimeout(() => el.classList.add('show'), 20)
+  setTimeout(() => { el.classList.remove('show'); setTimeout(() => el.remove(), 300) }, 3200)
+}
+
+function showAuth(msg, isErr) {
+  const el = document.getElementById('authStatus')
+  if (!el) return
+  el.textContent = msg
+  el.classList.toggle('error', !!isErr)
+  el.classList.remove('hidden')
+}
+
+function hideAuth() {
+  const el = document.getElementById('authStatus')
+  if (el) el.classList.add('hidden')
 }
 
 /* ===== DOM refs ===== */
@@ -150,7 +195,10 @@ function applyLang() {
       el.textContent = val
     }
   })
-  document.getElementById('brandTag').textContent = t('brandTag')
+  document.querySelectorAll('[data-t]').forEach(el => {
+    el.textContent = t(el.getAttribute('data-t'))
+  })
+  document.getElementById('brandTag').textContent = (settings && settings.tagline) || t('brandTag')
   langSelect.value = currentLang
 }
 
@@ -159,6 +207,7 @@ function setLang(code) {
   localStorage.setItem('wmh_lang', code)
   applyLang()
 }
+window.setLang = setLang
 
 /* ===== Auth views ===== */
 function showLogin() {
@@ -191,12 +240,11 @@ async function loadProfile() {
   }
   dashUser.textContent = name
 
-  if (role === 'marketer' || role === 'admin') {
-    staffTools.classList.remove('hidden')
-  } else {
-    staffTools.classList.add('hidden')
-    adminPanel.classList.add('hidden')
-  }
+  const isStaff = role === 'marketer' || role === 'admin'
+  staffTools.classList.toggle('hidden', !isStaff)
+  // Panel stays hidden until the admin taps ☰ (original behavior); forced closed for everyone else
+  if (role !== 'admin') adminPanel.classList.add('hidden')
+
   await loadStats()
   await loadSettings()
   await loadProducts()
@@ -220,8 +268,13 @@ async function loadStats() {
 
 /* ===== Settings ===== */
 async function loadSettings() {
-  const { data } = await sb.from('settings').select('*').maybeSingle()
-  if (data) settings = data
+  const { data, error } = await sb.from('settings').select('*').limit(1)
+  if (!error && data && data[0]) {
+    settings = Object.assign({}, settings, data[0])
+    settingsId = data[0].id || SETTINGS_ID
+  } else {
+    settingsId = SETTINGS_ID
+  }
   const setInput = (id, val) => { const n = document.getElementById(id); if (n) n.value = val || '' }
   setInput('editPromoText', settings.promo_banner_text)
   setInput('editPromoUrl', settings.promo_banner_url)
@@ -236,7 +289,11 @@ async function loadSettings() {
 }
 
 async function loadProducts() {
-  const { data, error } = await sb.from('products').select('*').order('created_at', { ascending: false })
+  let { data, error } = await sb.from('products').select('*').order('created_at', { ascending: false })
+  if (error) {
+    // fallback if created_at is missing (migration not yet run)
+    ;({ data, error } = await sb.from('products').select('*'))
+  }
   if (!error && data) {
     products = data
     renderProductList()
@@ -247,11 +304,13 @@ function renderProductList() {
   productEditList.innerHTML = ''
   products.forEach(p => {
     const row = document.createElement('div')
+    row.className = 'product-row'
+    row.setAttribute('data-id', p.id)
     row.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:8px'
     row.innerHTML = `
-      <input type="text" value="${p.name || ''}" placeholder="Product name" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border);background:#081522;color:var(--text);font-size:12px">
-      <input type="text" value="${p.promo_url || ''}" placeholder="Promo URL" style="flex:1.5;padding:8px;border-radius:8px;border:1px solid var(--border);background:#081522;color:var(--text);font-size:12px">
-      <button onclick="deleteProduct('${p.id}')" style="padding:6px;border-radius:6px;border:none;background:var(--danger);color:#fff;cursor:pointer;font-size:11px">×</button>
+      <input type="text" class="p-name" value="${esc(p.name)}" placeholder="Product name" style="flex:1;padding:8px;border-radius:8px;border:1px solid var(--border);background:#081522;color:var(--text);font-size:12px">
+      <input type="text" class="p-url" value="${esc(p.promo_url)}" placeholder="Promo URL" style="flex:1.5;padding:8px;border-radius:8px;border:1px solid var(--border);background:#081522;color:var(--text);font-size:12px">
+      <button onclick="deleteProduct('${esc(p.id)}')" style="padding:6px;border-radius:6px;border:none;background:var(--danger);color:#fff;cursor:pointer;font-size:11px">×</button>
     `
     productEditList.appendChild(row)
   })
@@ -260,12 +319,27 @@ function renderProductList() {
   }
 }
 
+function syncProductInputs() {
+  productEditList.querySelectorAll('[data-id]').forEach(row => {
+    const p = products.find(x => x.id === row.getAttribute('data-id'))
+    if (!p) return
+    const name = row.querySelector('.p-name')
+    const url = row.querySelector('.p-url')
+    if (name) p.name = name.value.trim()
+    if (url) p.promo_url = url.value.trim()
+  })
+}
+
 window.addProductRow = function () {
   products.push({ id: 'new-' + Date.now(), name: '', promo_url: '' })
   renderProductList()
+  const rows = productEditList.querySelectorAll('[data-id]')
+  const last = rows[rows.length - 1]
+  if (last) { const inp = last.querySelector('.p-name'); if (inp) inp.focus() }
 }
 
 window.deleteProduct = async function (id) {
+  syncProductInputs()
   if (id.startsWith('new-')) {
     products = products.filter(p => p.id !== id)
     renderProductList()
@@ -273,40 +347,64 @@ window.deleteProduct = async function (id) {
   }
   if (!confirm('Delete this product?')) return
   const { error } = await sb.from('products').delete().eq('id', id)
-  if (error) { alert(error.message); return }
+  if (error) { toast('Delete failed: ' + error.message, 'error'); return }
   products = products.filter(p => p.id !== id)
   renderProductList()
   await loadStats()
+  toast('Product deleted')
 }
 
-async function saveSettings() {
-  const updates = {
-    tagline: document.getElementById('editTagline').value,
-    ann_title: document.getElementById('editAnnTitle').value,
-    ann_desc: document.getElementById('editAnnDesc').value,
-    disclaimer: document.getElementById('editDisclaimer').value,
-    telegram: document.getElementById('editTg').value,
-    whatsapp: document.getElementById('editWa').value,
-    share_link: document.getElementById('editShare').value,
-    promo_banner_text: document.getElementById('editPromoText').value,
-    promo_banner_url: document.getElementById('editPromoUrl').value,
-  }
-  const { error } = await sb.from('settings').upsert(updates)
-  if (error) { alert(error.message); return }
-  settings = updates
-  document.getElementById('brandTag').textContent = updates.tagline
+window.saveSettings = async function () {
+  syncProductInputs()
+  const btn = document.getElementById('saveSettingsBtn')
+  const origText = btn ? btn.textContent : ''
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…' }
 
-  // Save products (insert new, update existing)
+  const updates = {
+    id: settingsId || SETTINGS_ID,
+    tagline: document.getElementById('editTagline').value.trim(),
+    ann_title: document.getElementById('editAnnTitle').value.trim(),
+    ann_desc: document.getElementById('editAnnDesc').value.trim(),
+    disclaimer: document.getElementById('editDisclaimer').value.trim(),
+    telegram: document.getElementById('editTg').value.trim(),
+    whatsapp: document.getElementById('editWa').value.trim(),
+    share_link: document.getElementById('editShare').value.trim(),
+    promo_banner_text: document.getElementById('editPromoText').value.trim(),
+    promo_banner_url: document.getElementById('editPromoUrl').value.trim(),
+  }
+
+  const { error } = await sb.from('settings').upsert(updates)
+  if (error) {
+    if (btn) { btn.disabled = false; btn.textContent = origText }
+    toast('Settings save failed: ' + error.message, 'error')
+    return
+  }
+  settings = Object.assign({}, settings, updates)
+  document.getElementById('brandTag').textContent = updates.tagline || t('brandTag')
+
+  // Save products (insert new, update existing) — skip empty new rows
+  const problems = []
   for (const p of products) {
+    if (!p.name && !p.promo_url) {
+      if (p.id.startsWith('new-')) continue
+    }
     if (p.id.startsWith('new-')) {
-      await sb.from('products').insert({ name: p.name, promo_url: p.promo_url })
+      if (!p.name) continue
+      const { error: e2 } = await sb.from('products').insert({ name: p.name, promo_url: p.promo_url })
+      if (e2) problems.push(p.name + ': ' + e2.message)
     } else {
-      await sb.from('products').update({ name: p.name, promo_url: p.promo_url }).eq('id', p.id)
+      const { error: e2 } = await sb.from('products').update({ name: p.name, promo_url: p.promo_url }).eq('id', p.id)
+      if (e2) problems.push(p.name + ': ' + e2.message)
     }
   }
 
+  await loadProducts()
+  await loadStats()
   await loadPromoBanner()
-  alert('Settings saved')
+
+  if (btn) { btn.disabled = false; btn.textContent = origText }
+  if (problems.length) toast('Saved with issues — ' + problems.join('; '), 'error')
+  else toast('Settings saved ✓')
 }
 
 async function loadPromoBanner() {
@@ -318,19 +416,23 @@ async function loadPromoBanner() {
     return
   }
   textEl.textContent = settings.promo_banner_text || 'Promo'
-  subEl.textContent = settings.promo_banner_url || ''
+  subEl.textContent = settings.promo_banner_url || 'Tap to open'
   banner.classList.remove('hidden')
 }
 
 window.openPromoBanner = function () {
   if (settings.promo_banner_url) {
-    window.open(settings.promo_banner_url, '_blank')
+    window.open(settings.promo_banner_url, '_blank', 'noopener')
+  } else {
+    toast('No promo link configured yet')
   }
 }
 
 window.openPromoLink = function (type) {
-  const url = settings[type]
-  if (url) window.open(url, '_blank')
+  const key = type === 'share' ? 'share_link' : type
+  const url = settings[key]
+  if (url) window.open(url, '_blank', 'noopener')
+  else toast('Link not configured yet — an admin can add it in Admin Settings')
 }
 
 window.openLinkList = function () {
@@ -342,10 +444,11 @@ window.openLinkList = function () {
 
   let html = '<p style="margin-bottom:10px">Tap a link to open:</p>'
   links.forEach(l => {
+    const u = esc(l.url)
     html += `<div style="display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--border);border-radius:12px;margin-bottom:8px;background:#0b1929">
       <div style="font-size:18px">${l.icon}</div>
-      <div style="flex:1"><div style="font-weight:700;color:var(--text)">${l.label}</div><div style="font-size:11px;color:var(--muted);word-break:break-all">${l.url}</div></div>
-      <button onclick="window.open('${l.url}','_blank')" style="padding:6px 12px;border-radius:8px;border:none;background:var(--accent);color:#04131c;font-weight:800;cursor:pointer;font-size:11px">Open</button>
+      <div style="flex:1"><div style="font-weight:700;color:var(--text)">${esc(l.label)}</div><div style="font-size:11px;color:var(--muted);word-break:break-all">${u}</div></div>
+      <button onclick="window.open('${u}','_blank','noopener')" style="padding:6px 12px;border-radius:8px;border:none;background:var(--accent);color:#04131c;font-weight:800;cursor:pointer;font-size:11px">Open</button>
     </div>`
   })
   if (!links.length) html = '<p>No links configured yet.</p>'
@@ -358,21 +461,56 @@ window.openLinkList = function () {
 /* ===== Auth handlers ===== */
 window.handleLogin = async function (e) {
   e.preventDefault()
-  const email = document.getElementById('loginEmail').value
+  hideAuth()
+  const email = document.getElementById('loginEmail').value.trim()
   const pw = document.getElementById('pw').value
+  const btn = document.querySelector('#view-login .btn')
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showAuth('Please enter a valid email address.', true); return }
+  if (pw.length < 6) { showAuth('Password must be at least 6 characters.', true); return }
+  const orig = btn ? btn.textContent : ''
+  if (btn) { btn.disabled = true; btn.textContent = 'Signing in…' }
   const { error } = await sb.auth.signInWithPassword({ email, password: pw })
-  if (error) { alert(error.message); return }
+  if (btn) { btn.disabled = false; btn.textContent = orig }
+  if (error) { showAuth(error.message, true); return }
+  // onAuthStateChange switches to the dashboard
 }
 
 window.handleRegister = async function (e) {
   e.preventDefault()
-  const email = document.getElementById('loginEmail').value
+  hideAuth()
+  const email = document.getElementById('loginEmail').value.trim()
   const pw = document.getElementById('pw').value
-  const { error } = await sb.auth.signUp({ email, password: pw })
-  if (error) { alert(error.message); return }
-  alert('Account created. Please check your email to confirm, then sign in.')
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showAuth('Please enter a valid email address.', true); return }
+  if (pw.length < 6) { showAuth('Password must be at least 6 characters.', true); return }
+  const link = e.currentTarget
+  if (link) { link.style.pointerEvents = 'none'; link.style.opacity = '.6' }
+  const { data, error } = await sb.auth.signUp({ email, password: pw })
+  if (link) { link.style.pointerEvents = ''; link.style.opacity = '' }
+  if (error) { showAuth(error.message, true); return }
+  if (data && data.session) {
+    showAuth('Account created — signed in ✓')
+  } else {
+    showAuth('Account created. Check your email to confirm, then sign in.')
+  }
 }
 
+window.handleForgot = async function () {
+  hideAuth()
+  const email = document.getElementById('loginEmail').value.trim()
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showAuth('Enter your email above first, then tap “Forgot password?”.', true); return }
+  const { error } = await sb.auth.resetPasswordForEmail(email)
+  if (error) { showAuth(error.message, true); return }
+  showAuth('Reset link sent to ' + email + '. Open it to set a new password.')
+}
+
+window.signOut = async function () {
+  const { error } = await sb.auth.signOut()
+  if (error) { toast('Sign out failed: ' + error.message, 'error'); return }
+  hideAuth()
+  const pw = document.getElementById('pw')
+  if (pw) pw.value = ''
+  // onAuthStateChange returns to the login view
+}
 window.togglePw = function () {
   const inp = document.getElementById('pw')
   const btn = document.querySelector('.toggle')
@@ -391,45 +529,236 @@ sb.auth.onAuthStateChange(async (event, session) => {
 
 /* ===== Dashboard actions ===== */
 window.toggleAdmin = function () {
+  if (!profile || profile.role !== 'admin') {
+    toast('Admin access only', 'error')
+    return
+  }
   adminPanel.classList.toggle('hidden')
+  if (!adminPanel.classList.contains('hidden')) {
+    adminPanel.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 }
 
 window.openProfile = function () {
   openModal('profile')
 }
 
-window.openModal = function (kind) {
-  const overlay = document.getElementById('modalOverlay')
-  const body = document.getElementById('modalBody')
-  const title = document.getElementById('modalTitle')
-  overlay.classList.remove('hidden')
-  const maps = {
-    catalog: [t('catalog'), '<p>Product catalog coming soon.</p>'],
-    info: [t('info'), '<p>Worldwide Loan and Marketing Hub — marketing and education platform.</p>'],
-    care: [t('care'), '<p>Customer care: support@example.com</p>'],
-    join: [t('join'), '<p>Join the team — applications coming soon.</p>'],
-    profile: ['Profile', `<p><strong>Email:</strong> ${profile ? profile.email : ''}</p><p><strong>Role:</strong> ${profile ? profile.role : 'visitor'}</p>`],
-    ads: [t('ads'), '<p>Ads manager coming soon.</p>'],
-    campaigns: [t('campaigns'), '<p>Campaign builder coming soon.</p>'],
-    ai: [t('ai'), '<p>AI Studio is locked for visitors.</p>'],
-    social: [t('social'), '<p>Social Connect is locked for visitors.</p>'],
-    linklist: [t('followAll'), '']
-  }
-  const m = maps[kind] || maps.info
-  title.textContent = m[0]
-  if (kind === 'linklist') {
-    openLinkList()
-    overlay.classList.add('hidden')
+/* ===== Modal content (real data) ===== */
+function setModal(title, html) {
+  document.getElementById('modalTitle').textContent = title
+  document.getElementById('modalBody').innerHTML = html
+  document.getElementById('modalOverlay').classList.remove('hidden')
+}
+
+async function renderCatalog() {
+  setModal(t('catalog'), '<p>Loading…</p>')
+  let list = products
+  if (!list.length) await loadProducts()
+  list = products
+  if (!list.length) {
+    setModal(t('catalog'), '<p>No products published yet. Check back soon.</p>')
     return
   }
-  body.innerHTML = m[1]
+  let html = ''
+  list.forEach(p => {
+    html += `<div class="info-row"><div class="info-left"><div class="info-icon">🛍️</div>
+      <div><b>${esc(p.name || 'Untitled product')}</b>${p.promo_url ? `<small style="word-break:break-all">${esc(p.promo_url)}</small>` : ''}</div></div>
+      ${p.promo_url ? `<button class="tag" onclick="window.open('${esc(p.promo_url)}','_blank','noopener')" style="cursor:pointer">Open →</button>` : '<span class="tag muted">No link</span>'}
+    </div>`
+  })
+  setModal(t('catalog'), html)
+}
+
+function renderSiteInfo() {
+  let html = `<p style="font-weight:700;color:var(--accent)">${esc(settings.ann_title || '')}</p>
+    <p style="margin-bottom:10px">${esc(settings.ann_desc || '')}</p>
+    <p style="margin-bottom:10px">${esc(settings.tagline || '')}</p>`
+  if (settings.promo_banner_text) {
+    html += `<div class="info-row"><div class="info-left"><div class="info-icon">📣</div>
+      <div><b>${esc(settings.promo_banner_text)}</b></div></div></div>`
+  }
+  html += `<div class="disclaimer">${esc(settings.disclaimer || '')}</div>`
+  setModal(t('info'), html)
+}
+
+function renderCare() {
+  const links = []
+  if (settings.whatsapp) links.push({ label: 'WhatsApp', url: settings.whatsapp, icon: '💬' })
+  if (settings.telegram) links.push({ label: 'Telegram', url: settings.telegram, icon: '✈' })
+  if (settings.share_link) links.push({ label: 'Share', url: settings.share_link, icon: '🔗' })
+  let html = '<p style="margin-bottom:10px">Contact customer care through any of these channels:</p>'
+  if (!links.length) {
+    html += '<p style="color:var(--muted)">No contact channels configured yet. An admin can add them in Admin Settings.</p>'
+  } else {
+    links.forEach(l => {
+      html += `<div class="info-row"><div class="info-left"><div class="info-icon">${l.icon}</div>
+        <div><b>${l.label}</b><small style="word-break:break-all">${esc(l.url)}</small></div></div>
+        <button class="tag" onclick="window.open('${esc(l.url)}','_blank','noopener')" style="cursor:pointer">Open →</button></div>`
+    })
+  }
+  html += `<h3 style="margin-top:14px;font-size:13px">Send a message</h3>
+    <form onsubmit="submitLead(event,'care')">
+      <label>Name</label><input id="leadName" required maxlength="80" />
+      <label>Email</label><input id="leadEmail" type="email" required maxlength="120" />
+      <label>Message</label><textarea id="leadMsg" required maxlength="1000"></textarea>
+      <button class="action-btn primary" type="submit">Send message</button>
+    </form>`
+  setModal(t('care'), html)
+}
+
+function renderJoin() {
+  const html = `<p style="margin-bottom:10px">Send us your details and we'll get back to you.</p>
+    <form onsubmit="submitLead(event,'join')">
+      <label>Name</label><input id="leadName" required maxlength="80" />
+      <label>Email</label><input id="leadEmail" type="email" required maxlength="120" />
+      <label>Why do you want to join?</label><textarea id="leadMsg" maxlength="1000"></textarea>
+      <button class="action-btn primary" type="submit">Submit application</button>
+    </form>`
+  setModal(t('join'), html)
+}
+
+function renderProfile() {
+  const role = profile ? (profile.role || 'visitor') : 'visitor'
+  const email = profile && profile.email ? profile.email : ''
+  const name = profile && profile.full_name ? profile.full_name : dashUser.textContent
+  const html = `
+    <p><strong>Name:</strong> ${esc(name)}</p>
+    <p><strong>Email:</strong> ${esc(email)}</p>
+    <p><strong>Role:</strong> <span class="tag">${esc(role)}</span></p>
+    <button class="action-btn" style="margin-top:14px" onclick="signOut()">🚪 ${t('logout')}</button>`
+  setModal('Profile', html)
+}
+
+function renderAds() {
+  let html = '<p style="margin-bottom:10px">Products currently being promoted:</p>'
+  if (!products.length) {
+    html += '<p style="color:var(--muted)">No products yet. Add them in Admin Settings → Products.</p>'
+  } else {
+    products.forEach(p => {
+      html += `<div class="info-row"><div class="info-left"><div class="info-icon">📣</div>
+        <div><b>${esc(p.name || 'Untitled')}</b><small>${p.promo_url ? esc(p.promo_url) : 'No promo URL'}</small></div></div>
+        ${p.promo_url ? `<button class="tag" onclick="window.open('${esc(p.promo_url)}','_blank','noopener')" style="cursor:pointer">Open →</button>` : ''}
+      </div>`
+    })
+  }
+  if (settings.promo_banner_text) {
+    html += `<div class="disclaimer">Current banner: ${esc(settings.promo_banner_text)}${settings.promo_banner_url ? ' — ' + esc(settings.promo_banner_url) : ''}</div>`
+  }
+  setModal(t('ads'), html)
+}
+
+async function renderCampaigns() {
+  setModal(t('campaigns'), '<p>Loading…</p>')
+  const { data, error } = await sb.from('campaigns').select('*').order('created_at', { ascending: false })
+  if (error) { setModal(t('campaigns'), `<p style="color:var(--danger)">Could not load campaigns: ${esc(error.message)}</p>`); return }
+  campaigns = data || []
+  drawCampaigns()
+}
+
+function drawCampaigns() {
+  let html = `<form onsubmit="saveCampaign(event)">
+    <label>Campaign name</label><input id="campName" required maxlength="120" />
+    <label>Description</label><textarea id="campDesc" maxlength="2000"></textarea>
+    <label>Status</label>
+    <select id="campStatus"><option value="active">Active</option><option value="draft">Draft</option><option value="paused">Paused</option></select>
+    <button class="action-btn primary" type="submit">+ Create campaign</button>
+  </form><h3 style="margin-top:14px;font-size:13px">Existing campaigns</h3>`
+  if (!campaigns.length) {
+    html += '<p style="color:var(--muted)">No campaigns yet.</p>'
+  } else {
+    campaigns.forEach(c => {
+      const tagCls = c.status === 'active' ? 'tag' : 'tag muted'
+      html += `<div class="info-row"><div class="info-left"><div class="info-icon">🎯</div>
+        <div><b>${esc(c.name || 'Untitled')}</b><small>${esc(c.description || '')}</small></div></div>
+        <span class="${tagCls}">${esc(c.status || 'active')}</span>
+        <button onclick="deleteCampaign('${esc(c.id)}')" style="padding:5px 9px;border-radius:6px;border:none;background:var(--danger);color:#fff;cursor:pointer;font-size:11px">×</button>
+      </div>`
+    })
+  }
+  setModal(t('campaigns'), html)
+}
+
+window.saveCampaign = async function (e) {
+  e.preventDefault()
+  const name = document.getElementById('campName').value.trim()
+  const description = document.getElementById('campDesc').value.trim()
+  const status = document.getElementById('campStatus').value
+  const { error } = await sb.from('campaigns').insert({ name, description, status })
+  if (error) { toast('Could not save campaign: ' + error.message, 'error'); return }
+  toast('Campaign created ✓')
+  await renderCampaigns()
+  await loadStats()
+}
+
+window.deleteCampaign = async function (id) {
+  if (!confirm('Delete this campaign?')) return
+  const { error } = await sb.from('campaigns').delete().eq('id', id)
+  if (error) { toast('Delete failed: ' + error.message, 'error'); return }
+  toast('Campaign deleted')
+  await renderCampaigns()
+  await loadStats()
+}
+
+window.submitLead = async function (e, source) {
+  e.preventDefault()
+  const name = document.getElementById('leadName').value.trim()
+  const email = document.getElementById('leadEmail').value.trim()
+  const message = document.getElementById('leadMsg') ? document.getElementById('leadMsg').value.trim() : ''
+  const btn = e.target.querySelector('button[type="submit"]')
+  const orig = btn ? btn.textContent : ''
+  if (btn) { btn.disabled = true; btn.textContent = 'Sending…' }
+  const { error } = await sb.from('leads').insert({ name, email, message, source })
+  if (btn) { btn.disabled = false; btn.textContent = orig }
+  if (error) { toast('Could not send: ' + error.message, 'error'); return }
+  toast('Sent ✓ — we will get back to you')
+  closeModal()
+  await loadStats()
+}
+
+window.renderAI = function () {
+  setModal(t('ai'), `<p><b>Not connected yet.</b></p>
+    <p style="margin-top:8px">AI Studio needs an external AI provider (for example an OpenAI API key). No API key is configured for this project, and paid keys are outside the zero-budget setup, so this tool is intentionally disabled rather than faked.</p>
+    <p style="margin-top:8px;color:var(--muted)">To enable it later: get a free-tier API key from a provider, then it can be wired in here.</p>`)
+}
+
+window.renderSocial = function () {
+  let html = `<p><b>No social accounts are connected.</b></p>
+    <p style="margin-top:8px">Social Connect needs each platform's API credentials (Facebook/Instagram/TikTok developer apps). None are configured, so nothing can be published from here yet.</p>
+    <p style="margin-top:8px;color:var(--muted)">Sharing works today — use the Share buttons in Follow / Contact Us.</p>`
+  const links = []
+  if (settings.telegram) links.push({ label: 'Telegram', url: settings.telegram })
+  if (settings.whatsapp) links.push({ label: 'WhatsApp', url: settings.whatsapp })
+  if (settings.share_link) links.push({ label: 'Share link', url: settings.share_link })
+  links.forEach(l => {
+    html += `<div class="info-row"><div class="info-left"><div><b>${l.label}</b><small style="word-break:break-all">${esc(l.url)}</small></div></div>
+      <button class="tag" onclick="window.open('${esc(l.url)}','_blank','noopener')" style="cursor:pointer">Open →</button></div>`
+  })
+  setModal(t('social'), html)
+}
+
+window.openModal = function (kind) {
+  switch (kind) {
+    case 'catalog': renderCatalog(); break
+    case 'info': renderSiteInfo(); break
+    case 'care': renderCare(); break
+    case 'join': renderJoin(); break
+    case 'profile': renderProfile(); break
+    case 'ads': renderAds(); break
+    case 'campaigns': renderCampaigns(); break
+    case 'ai': renderAI(); break
+    case 'social': renderSocial(); break
+    case 'linklist': openLinkList(); break
+    default: renderSiteInfo()
+  }
 }
 
 window.closeModal = function () {
   document.getElementById('modalOverlay').classList.add('hidden')
 }
 
-window.goToDashboard = function () { /* already on dashboard */ }
+window.goToDashboard = function () {
+  window.scrollTo({ top: 0, behavior: 'smooth' })
+}
 window.openCatalog = function () { openModal('catalog') }
 window.openInfo = function () { openModal('info') }
 window.openContactCare = function () { openModal('care') }
@@ -438,6 +767,14 @@ window.openAds = function () { openModal('ads') }
 window.openCampaigns = function () { openModal('campaigns') }
 window.openAIStudio = function () { openModal('ai') }
 window.openSocial = function () { openModal('social') }
+
+/* Modal dismiss: overlay click + Escape key */
+document.addEventListener('click', e => {
+  if (e.target && e.target.id === 'modalOverlay') closeModal()
+})
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeModal()
+})
 
 /* ===== Init ===== */
 document.addEventListener('DOMContentLoaded', async () => {
