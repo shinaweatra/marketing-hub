@@ -842,9 +842,545 @@ window.submitLead = async function (e, source) {
 }
 
 window.renderAI = function () {
-  setModal(t('ai'), `<p><b>Not connected yet.</b></p>
-    <p style="margin-top:8px">AI Studio needs an external AI provider (for example an OpenAI API key). No API key is configured for this project, and paid keys are outside the zero-budget setup, so this tool is intentionally disabled rather than faked.</p>
-    <p style="margin-top:8px;color:var(--muted)">To enable it later: get a free-tier API key from a provider, then it can be wired in here.</p>`)
+  const isAdminOrMarketer = profile && (profile.role === 'admin' || profile.role === 'marketer')
+  const hasProvider = settings.ai_provider && settings.ai_provider !== 'none'
+  const providerStatus = hasProvider ? `Connected: ${settings.ai_provider}` : 'Not configured'
+
+  let html = ''
+  html += `<div class="ai-studio-header">
+    <h3>${t('ai')}</h3>
+    <div style="font-size:11px;color:var(--muted);margin-top:4px">${providerStatus}</div>
+  </div>`
+
+  // Only show tool selection for authorized users
+  if (isAdminOrMarketer) {
+    html += `
+      <div style="margin:12px 0">
+        <label style="display:block;margin-bottom:6px">Tool</label>
+        <select id="aiToolSelect" onchange="updateAITool(this.value)">
+          <option value="flyer">AI Flyer Generator</option>
+          <option value="image">AI Image Generator</option>
+          <option value="copy">AI Marketing Copy & Caption</option>
+          <option value="script">AI Script Generator</option>
+          <option value="video">AI Short Video Generator</option>
+        </select>
+      </div>`
+  } else {
+    html += '<p style="color:var(--muted)">AI Studio available to Marketers and Admins only.</p>'
+  }
+
+  // Flyer Generator
+  html += `
+    <div id="aiFlyerSection" style="margin:12px 0;display:none">
+      <h4>AI Flyer Generator</h4>
+      <label>Campaign Title</label><input id="aiFlyerTitle" required maxlength="120" />
+      <label>Promotional Details</label><textarea id="aiFlyerDetails" rows="3" required maxlength="500"></label>
+      <label>Optional: Brand/Design Instructions</label><textarea id="aiFlyerBrand" rows="2" maxlength="200"></label>
+      <label>Image Dimensions (optional)</label><input id="aiFlyerDims" placeholder="e.g. 800x1000" style="width:100px">
+      <div style="margin-top:8px">
+        <button class="action-btn" onclick="generateAIFlyer()">Generate Flyer</button>
+        <button class="action-btn" style="margin-left:8px;display:none" onclick="regenerateAIFlyer()">Regenerate</button>
+      </div>
+      <div id="aiFlyerResult" style="margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:8;min-height:200;display:none;align-items:center;justify-content:center"></div>
+    </div>`
+
+  // Image Generator
+  html += `
+    <div id="aiImageSection" style="margin:12px 0;display:none">
+      <h4>AI Image Generator</h4>
+      <label>Prompt</label><textarea id="aiImagePrompt" rows="3" required maxlength="500"></label>
+      <label>Optional: Negative Prompt</label><textarea id="aiImageNegative" rows="2" placeholder="What to avoid"></textarea>
+      <label>Style/Format</label>
+      <select id="aiImageStyle">
+        <option value="default">Default</option>
+        <option value="realistic">Realistic</option>
+        <option value="art">Artistic</option>
+        <option value="illustration">Illustration</option>
+      </select>
+      <div style="margin-top:8px">
+        <button class="action-btn" onclick="generateAIImage()">Generate Image</button>
+        <button class="action-btn" style="margin-left:8px;display:none" onclick="regenerateAIImage()">Regenerate</button>
+      </div>
+      <div id="aiImageResult" style="margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:8;min-height:200;display:none;align-items:center;justify-content:center"></div>
+    </div>`
+
+  // Marketing Copy & Caption Generator
+  html += `
+    <div id="aiCopySection" style="margin:12px 0;display:none">
+      <h4>AI Marketing Copy & Caption Generator</h4>
+      <label>What are you promoting?</label><input id="aiCopyPromo" required maxlength="120" />
+      <label>Key Benefits/Features</label><textarea id="aiCopyBenefits" rows="3" maxlength="500"></label>
+      <label>Target Audience</label><input id="aiCopyAudience" required maxlength="120" />
+      <label>Tone/Style</label>
+      <select id="aiCopyTone">
+        <option value="professional">Professional</option>
+        <option value="friendly">Friendly</option>
+        <option value="urgent">Urgent</option>
+        <option value="educational">Educational</option>
+      </select>
+      <div style="margin-top:8px">
+        <button class="action-btn" onclick="generateAICopy()">Generate Copy</button>
+      </div>
+      <div id="aiCopyResult" style="margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:8;min-height:150;display:none"></div>
+    </div>`
+
+  // Script Generator
+  html += `
+    <div id="aiScriptSection" style="margin:12px 0;display:none">
+      <h4>AI Script Generator</h4>
+      <label>What is the video about?</label><textarea id="aiScriptTopic" rows="3" required maxlength="300"></label>
+      <label>Video Type</label>
+      <select id="aiScriptType">
+        <option value="promo">Promotional Video</option>
+        <option value="explainer">Explainer</option>
+        <option value="testimonial">Testimonial</option>
+      </select>
+      <label>Key Scenes/Points</label><textarea id="aiScriptPoints" rows="3" maxlength="300"></label>
+      <div style="margin-top:8px">
+        <button class="action-btn" onclick="generateAIScript()">Generate Script</button>
+      </div>
+      <div id="aiScriptResult" style="margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:8;min-height:150;display:none"></div>
+    </div>`
+
+  // Video Generator
+  html += `
+    <div id="aiVideoSection" style="margin:12px 0;display:none">
+      <h4>AI Short Video Generator</h4>
+      <label>Video Prompt</label><textarea id="aiVideoPrompt" rows="3" required maxlength="500"></label>
+      <label>Style</label>
+      <select id="aiVideoStyle">
+        <option value="auto">Auto (provider default)</option>
+        <option value "animated">Animated</option>
+        <option value="live-action">Live-action</option>
+      </select>
+      <div style="margin-top:8px">
+        <button class="action-btn" onclick="generateAIVideo()">Generate Video</button>
+      </div>
+      <div id="aiVideoResult" style="margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:8;min-height:200;display:none;align-items:center;justify-content:center">
+        <div id="aiVideoStatus" style="font-size:12px"></div>
+      </div>
+    </div>`
+
+  setModal(t('ai'), html)
+  updateAITool('flyer') // default to flyer tool
+}
+
+// Update the active AI tool section
+window.updateAITool = function(tool) {
+  // Hide all sections
+  const sections = ['aiFlyerSection', 'aiImageSection', 'aiCopySection', 'aiScriptSection', 'aiVideoSection']
+  sections.forEach(id => {
+    const el = document.getElementById(id)
+    if (el) el.style.display = 'none'
+  })
+  
+  // Show selected section
+  const selector = document.getElementById('aiToolSelect').value
+  const activeSection = document.getElementById(`ai${selector.charAt(0).toUpperCase() + selector.slice(1)}Section`)
+  if (activeSection) activeSection.style.display = 'block'
+}
+
+// ============================================================
+// AI GENERATION FUNCTIONS
+// ============================================================
+
+// Generate AI Flyer
+async function generateAIFlyer() {
+  const title = document.getElementById('aiFlyerTitle').value.trim()
+  const details = document.getElementById('aiFlyerDetails').value.trim()
+  const brand = document.getElementById('aiFlyerBrand').value.trim() || ''
+  const dims = document.getElementById('aiFlyerDims').value.trim()
+  const resultDiv = document.getElementById('aiFlyerResult')
+  const generateBtn = document.querySelector('#aiFlyerSection button:first-child')
+  const regenBtn = document.querySelector('#aiFlyerSection button:last-child')
+
+  if (!title || !details) {
+    toast('Please fill in all required fields', 'error')
+    return
+  }
+
+  // Show loading state
+  resultDiv.innerHTML = ''
+  resultDiv.style.display = 'flex'
+  resultDiv.style.flexDirection = 'column'
+  resultDiv.style.background = 'var(--surface)'
+  resultDiv.innerHTML += '<p>Generating flyer…</p>'
+  if (generateBtn) generateBtn.disabled = true
+  if (regenBtn) regenBtn.style.display = 'none'
+
+  try {
+    // Call server-side function for AI generation
+    const { data, error } = await sb.rpc('generate_ai_flyer', {
+      p_title: title,
+      p_details: details,
+      p_brand: brand,
+      p_dims: dims || '800x1000'
+    })
+
+    if (error) throw error
+
+    // Display result
+    resultDiv.innerHTML = `
+      <img src="${data.image_url}" alt="${title}" style="max-width:100%;max-height:500px;border-radius:8;object-fit:contain">
+      <p style="margin-top:8;text-align:center;font-size:12">${t('flyer_generated')}</p>
+    `
+    resultDiv.style.display = 'flex'
+
+    // Save to media library if user confirms
+    if (confirm('Save this flyer to the media library?')) {
+      const { error: saveError } = await sb.from('media_assets').insert({
+        id: 'flyer-' + Date.now(),
+        title: title,
+        type: 'flyer',
+        url: data.image_url,
+        created_by: profile?.id || 'admin',
+        created_at: new Date().toISOString()
+      })
+      if (saveError) toast('Flyer generated but could not save: ' + saveError.message, 'error')
+      else toast('Flyer generated and saved to media library ✓', 'success')
+    }
+
+  } catch (err) {
+    console.error('AI Flyer generation error:', err)
+    resultDiv.innerHTML = `<p style="color:var(--danger)">Generation failed: ${err.message || 'Unknown error'}</p>`
+    resultDiv.style.display = 'flex'
+    toast('AI Flyer generation failed', 'error')
+  } finally {
+    if (generateBtn) generateBtn.disabled = false
+    if (regenBtn) regenBtn.style.display = 'inline-block'
+  }
+}
+
+// Regenerate AI Flyer
+window.regenerateAIFlyer = function() {
+  generateAIFlyer()
+}
+
+// Generate AI Image
+async function generateAIImage() {
+  const prompt = document.getElementById('aiImagePrompt').value.trim()
+  const negative = document.getElementById('aiImageNegative')?.value.trim() || ''
+  const style = document.getElementById('aiImageStyle').value
+  const resultDiv = document.getElementById('aiImageResult')
+  const generateBtn = document.querySelector('#aiImageSection button:first-child')
+  const regenBtn = document.querySelector('#aiImageSection button:last-child')
+
+  if (!prompt) {
+    toast('Please enter a prompt', 'error')
+    return
+  }
+
+  resultDiv.innerHTML = ''
+  resultDiv.style.display = 'flex'
+  resultDiv.style.flexDirection = 'column'
+  resultDiv.style.background = 'var(--surface)'
+  resultDiv.innerHTML += '<p>Generating image…</p>'
+  if (generateBtn) generateBtn.disabled = true
+  if (regenBtn) regenBtn.style.display = 'none'
+
+  try {
+    const { data, error } = await sb.rpc('generate_ai_image', {
+      p_prompt: prompt,
+      p_negative: negative,
+      p_style: style
+    })
+
+    if (error) throw error
+
+    resultDiv.innerHTML = `
+      <img src="${data.image_url}" alt="${prompt}" style="max-width:100%;max-height:500px;border-radius:8;object-fit:contain">
+      <p style="margin-top:8;text-align:center;font-size:12">${t('image_generated')}</p>
+    `
+    resultDiv.style.display = 'flex'
+
+    if (confirm('Save this image to the media library?')) {
+      const { error: saveError } = await sb.from('media_assets').insert({
+        id: 'image-' + Date.now(),
+        title: prompt.substring(0, 50) + '...',
+        type: 'image',
+        url: data.image_url,
+        created_by: profile?.id || 'admin',
+        created_at: new Date().toISOString()
+      })
+      if (saveError) toast('Image generated but could not save: ' + saveError.message, 'error')
+      else toast('Image generated and saved to media library ✓', 'success')
+    }
+
+  } catch (err) {
+    console.error('AI Image generation error:', err)
+    resultDiv.innerHTML = `<p style="color:var(--danger)">Generation failed: ${err.message || 'Unknown error'}</p>`
+    resultDiv.style.display = 'flex'
+    toast('AI Image generation failed', 'error')
+  } finally {
+    if (generateBtn) generateBtn.disabled = false
+    if (regenBtn) regenBtn.style.display = 'inline-block'
+  }
+}
+
+// Generate AI Marketing Copy & Caption
+async function generateAICopy() {
+  const promo = document.getElementById('aiCopyPromo').value.trim()
+  const benefits = document.getElementById('aiCopyBenefits').value.trim()
+  const audience = document.getElementById('aiCopyAudience').value.trim()
+  const tone = document.getElementById('aiCopyTone').value
+  const resultDiv = document.getElementById('aiCopyResult')
+  const generateBtn = document.querySelector('#aiCopySection button')
+
+  if (!prompt || !benefits || !audience) {
+    toast('Please fill in all required fields', 'error')
+    return
+  }
+
+  resultDiv.innerHTML = ''
+  resultDiv.style.display = 'flex'
+  resultDiv.style.flexDirection = 'column'
+  resultDiv.style.background = 'var(--surface)'
+  resultDiv.innerHTML += '<p>Generating copy…</p>'
+  if (generateBtn) generateBtn.disabled = true
+
+  try {
+    const { data, error } = await sb.rpc('generate_ai_copy', {
+      p_prompt: promo,
+      p_benefits: benefits,
+      p_audience: audience,
+      p_tone: tone
+    })
+
+    if (error) throw error
+
+    resultDiv.innerHTML = `
+      <div style="white-space:pre-wrap;color:var(--text)">${data.text || 'No text generated'}</div>
+      <div style="margin-top:8;text-align:right"><button class="small-btn" onclick="copyGeneratedText('${data.text || ''}')">Copy</button></div>
+    `
+    resultDiv.style.display = 'flex'
+
+    if (confirm('Save this copy to the media library?')) {
+      const { error: saveError } = await sb.from('media_assets').insert({
+        id: 'copy-' + Date.now(),
+        title: 'AI Marketing Copy',
+        type: 'copy',
+        content: data.text || '',
+        created_by: profile?.id || 'admin',
+        created_at: new Date().toISOString()
+      })
+      if (saveError) toast('Copy generated but could not save: ' + saveError.message, 'error')
+      else toast('Copy generated and saved to media library ✓', 'success')
+    }
+
+  } catch (err) {
+    console.error('AI Copy generation error:', err)
+    resultDiv.innerHTML = `<p style="color:var(--danger)">Generation failed: ${err.message || 'Unknown error'}</p>`
+    resultDiv.style.display = 'flex'
+    toast('AI Copy generation failed', 'error')
+  } finally {
+    if (generateBtn) generateBtn.disabled = false
+  }
+}
+
+// Generate AI Script
+async function generateAIScript() {
+  const topic = document.getElementById('aiScriptTopic').value.trim()
+  const type = document.getElementById('aiScriptType').value
+  const points = document.getElementById('aiScriptPoints').value.trim()
+  const resultDiv = document.getElementById('aiScriptResult')
+  const generateBtn = document.querySelector('#aiScriptSection button')
+
+  if (!topic) {
+    toast('Please enter a topic', 'error')
+    return
+  }
+
+  resultDiv.innerHTML = ''
+  resultDiv.style.display = 'flex'
+  resultDiv.style.flexDirection = 'column'
+  resultDiv.style.background = 'var(--surface)'
+  resultDiv.innerHTML += '<p>Generating script…</p>'
+  if (generateBtn) generateBtn.disabled = true
+
+  try {
+    const { data, error } = await sb.rpc('generate_ai_script', {
+      p_topic: topic,
+      p_type: type,
+      p_points: points || ''
+    })
+
+    if (error) throw error
+
+    resultDiv.innerHTML = `
+      <div style="white-space:pre-wrap;color:var(--text)">${data.text || 'No script generated'}</div>
+      <div style="margin-top:8;text-align:right"><button class="small-btn" onclick="copyGeneratedText('${data.text || ''}')">Copy</button></div>
+    `
+    resultDiv.style.display = 'flex'
+
+    if (confirm('Save this script to the media library?')) {
+      const { error: saveError } = await sb.from('media_assets').insert({
+        id: 'script-' + Date.now(),
+        title: 'AI Script',
+        type: 'script',
+        content: data.text || '',
+        created_by: profile?.id || 'admin',
+        created_at: new Date().toISOString()
+      })
+      if (saveError) toast('Script generated but could not save: ' + saveError.message, 'error')
+      else toast('Script generated and saved to media library ✓', 'success')
+    }
+
+  } catch (err) {
+    console.error('AI Script generation error:', err)
+    resultDiv.innerHTML = `<p style="color:var(--danger)">Generation failed: ${err.message || 'Unknown error'}</p>`
+    resultDiv.style.display = 'flex'
+    toast('AI Script generation failed', 'error')
+  } finally {
+    if (generateBtn) generateBtn.disabled = false
+  }
+}
+
+// Generate AI Video
+async function generateAIVideo() {
+  const prompt = document.getElementById('aiVideoPrompt').value.trim()
+  const style = document.getElementById('aiVideoStyle').value
+  const resultDiv = document.getElementById('aiVideoResult')
+  const statusDiv = document.getElementById('aiVideoStatus')
+  const generateBtn = document.querySelector('#aiVideoSection button')
+
+  if (!prompt) {
+    toast('Please enter a prompt', 'error')
+    return
+  }
+
+  // Show initial status
+  statusDiv.innerHTML = '<p>Queued for generation…</p>'
+  statusDiv.style.color = 'var(--muted)'
+  generateBtn.disabled = true
+  resultDiv.style.display = 'flex'
+  resultDiv.style.flexDirection = 'column'
+  resultDiv.innerHTML += '<p>Initializing…</p>'
+
+  try {
+    const { data, error } = await sb.rpc('generate_ai_video', {
+      p_prompt: prompt,
+      p_style: style
+    })
+
+    if (error) throw error
+
+    // Track generation job
+    if (data.job_id) {
+      // Poll for completion
+      statusDiv.innerHTML = '<p>Processing…</p>'
+      statusDiv.style.color = 'var(--accent)'
+
+      // Poll every 2 seconds for up to 30 seconds
+      let attempts = 0
+      const pollInterval = setInterval(async () => {
+        attempts++
+        if (attempts > 15) {
+          clearInterval(pollInterval)
+          statusDiv.innerHTML = '<p style="color:var(--danger)">Generation timed out</p>'
+          return
+        }
+
+        const { data: statusData, error: pollError } = await sb.rpc('check_ai_video_status', {
+          p_job_id: data.job_id
+        })
+
+        if (pollError) {
+          clearInterval(pollInterval)
+          statusDiv.innerHTML = '<p style="color:var(--danger)">Could not check status</p>'
+          return
+        }
+
+        if (statusData.status === 'COMPLETED') {
+          clearInterval(pollInterval)
+          // Display the completed video
+          statusDiv.innerHTML = ''
+          resultDiv.innerHTML = `
+            <video width="100%" controls>
+              <source src="${statusData.video_url}" type="video/mp4">
+              Your browser does not support the video tag.
+            </video>
+            <p style="margin-top:8;text-align:center;font-size:12">Video generated successfully</p>
+          `
+          resultDiv.style.display = 'flex'
+
+          if (confirm('Save this video to the media library?')) {
+            const { error: saveError } = await sb.from('media_assets').insert({
+              id: 'video-' + Date.now(),
+              title: 'AI Generated Video',
+              type: 'video',
+              url: statusData.video_url,
+              created_by: profile?.id || 'admin',
+              created_at: new Date().toISOString()
+            })
+            if (saveError) toast('Video generated but could not save: ' + saveError.message, 'error')
+            else toast('Video generated and saved to media library ✓', 'success')
+          }
+        } else if (statusData.status === 'FAILED') {
+          clearInterval(pollInterval)
+          statusDiv.innerHTML = '<p style="color:var(--danger)">Generation failed</p>'
+          resultDiv.innerHTML = '<p>Video generation failed. Please try again.</p>'
+          resultDiv.style.display = 'flex'
+          toast('AI Video generation failed', 'error')
+        } else {
+          statusDiv.innerHTML = '<p>Processing…</p>'
+        }
+      }, 2000)
+    } else if (data.status === 'COMPLETED') {
+      resultDiv.innerHTML = `
+        <video width="100%" controls>
+          <source src="${data.video_url}" type="video/mp4">
+          Your browser does not support the video tag.
+        </video>
+        <p style="margin-top:8;text-align:center;font-size:12">Video generated successfully</p>
+      `
+      resultDiv.style.display = 'flex'
+
+      if (confirm('Save this video to the media library?')) {
+        const { error: saveError } = await sb.from('media_assets').insert({
+          id: 'video-' + Date.now(),
+          title: 'AI Generated Video',
+          type: 'video',
+          url: data.video_url,
+          created_by: profile?.id || 'admin',
+          created_at: new Date().toISOString()
+        })
+        if (saveError) toast('Video generated but could not save: ' + saveError.message, 'error')
+        else toast('Video generated and saved to media library ✓', 'success')
+      }
+    } else if (data.status === 'FAILED') {
+      statusDiv.innerHTML = '<p style="color:var(--danger)">Generation failed</p>'
+      resultDiv.innerHTML = '<p>Video generation failed. Please try again.</p>'
+      resultDiv.style.display = 'flex'
+      toast('AI Video generation failed', 'error')
+    } else {
+      statusDiv.innerHTML = '<p>' + (data.status || 'Unknown status') + '</p>'
+    }
+
+  } catch (err) {
+    console.error('AI Video generation error:', err)
+    statusDiv.innerHTML = '<p style="color:var(--danger)">Generation failed: ' + (err.message || 'Unknown error') + '</p>'
+    resultDiv.style.display = 'flex'
+    toast('AI Video generation failed', 'error')
+  } finally {
+    generateBtn.disabled = false
+  }
+}
+
+// Copy generated text to clipboard
+window.copyGeneratedText = function(text) {
+  if (!text) return
+  navigator.clipboard.writeText(text).then(() => {
+    toast('Copied to clipboard ✓')
+  }).catch(() => {
+    // Fallback for older browsers
+    const textarea = document.createElement('textarea')
+    textarea.value = text
+    document.body.appendChild(textarea)
+    textarea.select()
+    document.execCommand('copy')
+    document.body.removeChild(textarea)
+    toast('Copied to clipboard ✓')
+  })
 }
 
 /* ============================================================
@@ -1041,8 +1577,9 @@ window.saveSocial = async function (e) {
 
 // Check if user has enough referrals to convert
 async function checkReferralEligibility() {
-  if (!profile) return { eligible: false, count: 0 };
-  const referrals = profile.referral_count || 0;
+  // Use settings conversion data for referral count
+  const convData = settings.conversion_data || { pending_requests: [], completed_referrals: 0 };
+  const referrals = convData.completed_referrals || 0;
   const eligible = referrals >= 3;
   return { eligible, count: referrals };
 }
