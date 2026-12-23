@@ -705,8 +705,33 @@ window.deleteCampaign = async function (id) {
   await loadStats()
 }
 
+// Lead limit: max 200 leads per site (configured in settings.lead_limit, default 200)
+// Stored as setting so it can be changed without code updates
+const DEFAULT_LEAD_LIMIT = 200;
+
+async function checkLeadLimit(source) {
+  const { data: { settings } } = await sb.from('settings').select('lead_limit').maybeSingle();
+  const limit = (settings && settings.lead_limit) || DEFAULT_LEAD_LIMIT;
+  
+  // Count current leads
+  const { count, error } = await sb.from('leads').select('*', { head: true, count: 'exact' });
+  if (error) { toast('Could not check lead count: ' + error.message, 'error'); return false; }
+  
+  if (count >= limit) {
+    const sourceName = source === 'care' ? 'Customer Care' : source === 'join' ? 'Join Team' : source;
+    toast(`Lead limit reached (${count}/${limit}) — ${sourceName} is currently full. Please try again later or contact admin.`, 'error');
+    return false;
+  }
+  return true;
+}
+
 window.submitLead = async function (e, source) {
   e.preventDefault()
+  
+  // Check lead limit first
+  const allowed = await checkLeadLimit(source);
+  if (!allowed) return;
+  
   const name = document.getElementById('leadName').value.trim()
   const email = document.getElementById('leadEmail').value.trim()
   const message = document.getElementById('leadMsg') ? document.getElementById('leadMsg').value.trim() : ''
@@ -727,75 +752,192 @@ window.renderAI = function () {
     <p style="margin-top:8px;color:var(--muted)">To enable it later: get a free-tier API key from a provider, then it can be wired in here.</p>`)
 }
 
+/* ============================================================
+   Social Connector — supports up to 3 accounts per platform
+   Accounts stored in telegram field as newline-separated list
+   ============================================================ */
+
+// Parse telegram field for up to 3 accounts
+function parseTelegramAccounts() {
+  if (!settings.telegram) return [];
+  return settings.telegram.split('\n')
+    .map(s => s.trim())
+    .filter(s => s.length > 0)
+    .slice(0, 3); // max 3 accounts
+}
+
+// Render account selector HTML
+function renderAccountSelector(accounts) {
+  const max = 3;
+  let html = '';
+  for (let i = 0; i < max; i++) {
+    const acc = accounts[i] || '';
+    const selected = i === 0 ? 'selected' : '';
+    html += `<option value="${i}" ${selected}>Account ${i + 1}: ${acc || '(empty)'}</option>`;
+  }
+  return html;
+}
+
 window.renderSocial = function () {
   let html = ''
   const links = []
 
-  // Show configured links first
-  if (settings.telegram) {
-    links.push({ label: 'Telegram', url: settings.telegram, icon: '✈' })
+  // Parse existing accounts
+  const tgAccounts = parseTelegramAccounts();
+
+  // Show configured links first (use first account by default for display)
+  if (tgAccounts.length > 0) {
+    // Show first account link as default, or show all with selectors
+    const selectedAcc = tgAccounts[0] || '';
+    if (selectedAcc) {
+      links.push({ label: 'Telegram', url: selectedAcc, icon: '✈', accountIdx: 0 });
+    }
   }
   if (settings.whatsapp) {
-    links.push({ label: 'WhatsApp', url: settings.whatsapp, icon: '💬' })
+    links.push({ label: 'WhatsApp', url: settings.whatsapp, icon: '💬' });
   }
   if (settings.share_link) {
-    links.push({ label: 'Share link', url: settings.share_link, icon: '🔗' })
+    links.push({ label: 'Share link', url: settings.share_link, icon: '🔗' });
   }
 
-  // If no links configured, show admin form to add them
+  // If no links configured, show admin form to add them (admin only)
   if (!links.length) {
-    // Only show admin form if user is admin
     const isAdmin = profile && profile.role === 'admin'
     html = `<p><b>Social Media Connector</b></p>
-      ${isAdmin ? '<p style="margin-top:8px">Configure your social links below. These will appear in "Follow / Contact Us" and enable sharing.</p>' : ''}
+      ${isAdmin ? '<p style="margin-top:8px">Configure up to 3 social accounts. These will appear in "Follow / Contact Us" and enable sharing.</p>' : ''}
       ${isAdmin ? '<form onsubmit="saveSocial(event)">' : ''}
-      ${isAdmin ? '<div class="info-row"><label>Telegram URL</label><input id="socialTg" required maxlength="200" /></div>' : ''}
-      ${isAdmin ? '<div class="info-row"><label>WhatsApp URL</label><input id="socialWa" required maxlength="200" /></div>' : ''}
-      ${isAdmin ? '<div class="info-row"><label>Share URL (website)</label><input id="socialShare" required maxlength="200" /></div>' : ''}
-      ${isAdmin ? '<button class="action-btn primary" type="submit">Save Social Links</button>' : ''}
+      ${isAdmin ? '<div class="info-row"><label>Telegram Accounts (max 3, newline-separated)</label><textarea id="socialTg" rows="3" maxlength="600" placeholder="t.me/user1\nt.me/user2\nt.me/user3"></textarea></div>' : ''}
+      ${isAdmin ? '<div class="info-row"><label>WhatsApp URL</label><input id="socialWa" required maxlength="200" placeholder="https://wa.me/123" /></div>' : ''}
+      ${isAdmin ? '<div class="info-row"><label>Share URL (website)</label><input id="socialShare" required maxlength="200" placeholder="https://yourwebsite.com" /></div>' : ''}
+      ${isAdmin ? '<p id="accountCountHint" style="margin-top:8px;color:var(--muted)">Currently: 0/3 accounts</p>' : ''}
+      ${isAdmin ? '<button class="action-btn primary" type="submit">Save Social Accounts</button>' : ''}
       ${isAdmin ? '</form>' : ''}
       ${isAdmin ? '<p style="margin-top:8px;color:var(--muted)">After saving, refresh "Follow / Contact Us" to see links.</p>' : ''}
-      ${isAdmin ? '<p style="margin-top:8px;color:var(--muted)">Or use the admin settings form to update these values.</p>' : ''}`
+      ${isAdmin ? '<p style="margin-top:8px;color:var(--muted)">When 3 accounts are filled, you can replace the oldest or log out.</p>' : ''}`
   } else {
-    // Show existing links
+    // Show existing links with account selectors
     html = '<p style="margin-bottom:10px">Configured social links:</p>'
+    
+    // If we have telegram accounts, show selector
+    if (tgAccounts.length > 0) {
+      html += `<p>Select Telegram account:</p>
+<select id="tgAccountSelector" onchange="updateTgAccountDisplay()">
+  ${renderAccountSelector(tgAccounts)}
+</select>`
+    }
+    
     links.forEach(l => {
+      const accInfo = l.accountIdx !== undefined ? ` (Account ${l.accountIdx + 1})` : '';
       html += `<div class="info-row"><div class="info-left"><div class="info-icon">${l.icon}</div>
         <div><b>${l.label}</b><small style="word-break:break-all">${esc(l.url)}</small></div></div>
         <button class="tag" onclick="window.open('${esc(l.url)}','_blank','noopener')" style="cursor:pointer">Open →</button></div>`
     })
+    
+    // Show account management if 3 accounts filled
+    if (tgAccounts.length >= 3) {
+      html += `<p style="margin-top:8px;color:var(--danger)">3 accounts filled — <button onclick="replaceOldestAccount()" style="margin-left:8px;color:var(--accent);cursor:pointer">Replace oldest</button> <button onclick="clearAllAccounts()" style="margin-left:8px;cursor:pointer">Log out all</button></p>`
+    }
     html += '<p style="margin-top:8px;color:var(--muted)">Use the Admin Settings to update or add more social links.</p>'
   }
 
   setModal(t('social'), html)
 }
 
-// New function to save social links
+// Update the displayed Telegram account based on selector
+window.updateTgAccountDisplay = function() {
+  const selector = document.getElementById('tgAccountSelector');
+  const idx = parseInt(selector.value);
+  const tgUrl = document.getElementById('tgUrlDisplay');
+  if (tgUrl) {
+    const accounts = parseTelegramAccounts();
+    tgUrl.textContent = accounts[idx] || '';
+  }
+}
+
+// Replace the oldest account with a new one
+window.replaceOldestAccount = async function() {
+  const accounts = parseTelegramAccounts();
+  // Show prompt to enter new account
+  const newAcc = prompt('Enter new Telegram account (or cancel to log out):', '');
+  if (newAcc && newAcc.trim()) {
+    accounts.push(newAcc.trim()); // add new, will keep max 3 in saveSocial
+    // Update settings
+    const tg = accounts.join('\n');
+    const { error } = await sb.from('settings').upsert({
+      id: SETTINGS_ID,
+      telegram: tg,
+    });
+    if (error) {
+      toast('Could not update accounts: ' + error.message, 'error');
+      return;
+    }
+    // Update local settings
+    settings = Object.assign({}, settings, { telegram: tg });
+    document.getElementById('brandTag').textContent = settings.tagline || t('brandTag');
+    toast('Account replaced ✓');
+    renderSocial();
+  } else {
+    // User cancelled = log out effect
+    closeModal();
+  }
+}
+
+// Clear all accounts (log out effect)
+window.clearAllAccounts = async function() {
+  if (confirm('Clear all social accounts?')) {
+    const { error } = await sb.from('settings').upsert({
+      id: SETTINGS_ID,
+      telegram: '',
+    });
+    if (error) {
+      toast('Could not clear accounts: ' + error.message, 'error');
+      return;
+    }
+    settings = Object.assign({}, settings, { telegram: '' });
+    document.getElementById('brandTag').textContent = settings.tagline || t('brandTag');
+    toast('Accounts cleared ✓');
+    renderSocial();
+  }
+}
+
+// Save social accounts (called from form submission)
 window.saveSocial = async function (e) {
   e.preventDefault()
-  const tg = document.getElementById('socialTg').value.trim()
-  const wa = document.getElementById('socialWa').value.trim()
-  const share = document.getElementById('socialShare').value.trim()
+  
+  const tg = document.getElementById('socialTg').value.trim();
+  const wa = document.getElementById('socialWa').value.trim();
+  const share = document.getElementById('socialShare').value.trim();
+
+  // Validate: if telegram has more than 3 lines, trim to 3
+  const tgLines = tg.split('\n').map(s => s.trim()).filter(s => s.length > 0);
+  const validatedTg = tgLines.length > 3 ? tgLines.slice(0, 3).join('\n') : tg;
 
   const { error } = await sb.from('settings').upsert({
     id: SETTINGS_ID,
-    telegram: tg,
+    telegram: validatedTg,
     whatsapp: wa,
     share_link: share,
-  })
+  });
 
   if (error) {
-    toast('Could not save social links: ' + error.message, 'error')
-    return
+    toast('Could not save social accounts: ' + error.message, 'error');
+    return;
   }
 
   // Update local settings object
-  settings = Object.assign({}, settings, { telegram: tg, whatsapp: wa, share_link: share })
-  document.getElementById('brandTag').textContent = settings.tagline || t('brandTag')
+  settings = Object.assign({}, settings, { telegram: validatedTg, whatsapp: wa, share_link: share });
+  document.getElementById('brandTag').textContent = settings.tagline || t('brandTag');
 
-  toast('Social links saved ✓')
-  closeModal()
-  await renderSocial()
+  // Update account count hint
+  const hint = document.getElementById('accountCountHint');
+  if (hint) {
+    const tgAccounts = parseTelegramAccounts();
+    hint.textContent = `Currently: ${tgAccounts.length}/3 accounts`;
+  }
+
+  toast('Social accounts saved ✓');
+  closeModal();
+  await renderSocial();
 }
 
 window.openModal = function (kind) {
