@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Worldwide Loan and Marketing Hub — Marketing Division</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<!-- Supabase config (copy config.js.example to config.js and add your keys) -->
+<script src="config.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="phone">
+
+  <div class="top-bar">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" fill="none">
+          <path d="M4 18V9L12 4L20 9V18" stroke="#04131c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M9 18V13H15V18" stroke="#04131c" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="12" cy="9.5" r="1.6" fill="#04131c"/>
+        </svg>
+      </div>
+      <div>
+        <h1 id="brandName">Worldwide Loan & Marketing Hub</h1>
+        <p id="brandTag">Marketing Division · Advertise · Campaigns · Leads</p>
+      </div>
+    </div>
+    <select class="lang-select" id="langSelect" onchange="setLang(this.value)">
+      <option value="en">EN</option>
+      <option value="th">ไทย</option>
+      <option value="vi">Tiếng Việt</option>
+      <option value="ms">Bahasa Melayu</option>
+      <option value="id">Bahasa Indonesia</option>
+    </select>
+  </div>
+
+  <!-- LOGIN -->
+  <div id="view-login">
+    <div class="notice">
+      <b id="t_noticeBold">Marketing & education only:</b> <span id="t_noticeRest">No money is collected. Not a lender or broker.</span>
+    </div>
+    <section class="hero">
+      <div class="eyebrow" id="t_eyebrow">WELCOME</div>
+      <h2 id="t_title">Market products. Grow reach.</h2>
+      <p id="t_sub">Sign in to view products, send enquiries to customer care, or use marketing tools if you are a marketer or admin.</p>
+    </section>
+    <form onsubmit="handleLogin(event)">
+      <label id="t_emailLabel">Email</label>
+      <div class="field"><span class="icon">✉️</span><input id="loginEmail" type="email" placeholder="you@example.com" /></div>
+      <label id="t_pwLabel">Password</label>
+      <div class="field">
+        <span class="icon">🔒</span>
+        <input id="pw" type="password" placeholder="Password (min 6)" />
+        <button type="button" class="toggle" onclick="togglePw()">👁</button>
+      </div>
+      <button class="btn" id="t_loginBtn" type="submit">SIGN IN</button>
+    </form>
+    <div class="secure"><span class="check">✓</span> <span id="t_secure">Secured by Supabase Auth</span></div>
+    <div class="register"><span id="t_noAccount">New here?</span> <a onclick="handleRegister(event)"><span id="t_register">Create account</span></a></div>
+  </div>
+
+  <!-- DASHBOARD -->
+  <div id="view-dash" class="hidden">
+    <div class="dash-top">
+      <button class="circle-btn" onclick="toggleAdmin()" title="Admin">☰</button>
+      <div class="dash-user">
+        <div class="mini-logo">WM</div>
+        <div><small id="t_welcome">Welcome back</small><b id="dashUser">User</b></div>
+      </div>
+      <button class="circle-btn" onclick="openProfile()">👤</button>
+    </div>
+
+    <!-- PROMO BANNER (Admin-controlled) -->
+    <div id="promoBanner" class="promo-banner hidden" onclick="openPromoBanner()">
+      <b id="promoBannerText">—</b>
+      <small id="promoBannerSub">Tap to open</small>
+      <span class="cta">Open →</span>
+    </div>
+
+    <div class="stat-grid">
+      <div class="stat-box"><span id="t_statProducts">Products</span><b id="statProducts">0</b></div>
+      <div class="stat-box"><span id="t_statCampaigns">Campaigns</span><b id="statCampaigns">0</b></div>
+      <div class="stat-box"><span id="t_statLeads">Leads</span><b id="statLeads">0</b></div>
+    </div>
+
+    <div class="card-section">
+      <div class="section-head"><h3 id="t_allTools">Available to Everyone</h3></div>
+      <div class="quick-grid">
+        <div class="quick-item" onclick="openCatalog()"><div class="quick-icon">🛍️</div><span id="t_catalog">Catalog</span></div>
+        <div class="quick-item" onclick="openInfo()"><div class="quick-icon">ℹ️</div><span id="t_info">Site Info</span></div>
+        <div class="quick-item" onclick="openContactCare()"><div class="quick-icon">💬</div><span id="t_care">Customer Care</span></div>
+        <div class="quick-item" onclick="openRecruit()"><div class="quick-icon">👥</div><span id="t_join">Join Team</span></div>
+      </div>
+    </div>
+
+    <!-- FOLLOW / CONTACT US (all users) -->
+    <div class="card-section" id="followSection">
+      <div class="section-head"><h3 id="t_followTitle">Follow / Contact Us</h3></div>
+      <div class="quick-grid">
+        <div class="quick-item" onclick="openPromoLink('telegram')"><div class="quick-icon">✈</div><span id="t_followTg">Telegram</span></div>
+        <div class="quick-item" onclick="openPromoLink('whatsapp')"><div class="quick-icon">💬</div><span id="t_followWa">WhatsApp</span></div>
+        <div class="quick-item" onclick="openPromoLink('share')"><div class="quick-icon">🔗</div><span id="t_followShare">Share</span></div>
+        <div class="quick-item" onclick="openLinkList()"><div class="quick-icon">📋</div><span id="t_followAll">All Links</span></div>
+      </div>
+    </div>
+
+    <div class="card-section" id="staffTools">
+      <div class="section-head"><h3 id="t_staffTools">Marketing Tools (Marketer / Admin)</h3></div>
+      <div class="quick-grid">
+        <div class="quick-item" onclick="openAds()"><div class="quick-icon">📣</div><span id="t_ads">Ads</span></div>
+        <div class="quick-item" onclick="openCampaigns()"><div class="quick-icon">🎯</div><span id="t_campaigns">Campaigns</span></div>
+        <div class="quick-item" onclick="openAIStudio()"><div class="quick-icon">🤖</div><span id="t_ai">AI Studio</span></div>
+        <div class="quick-item" onclick="openSocial()"><div class="quick-icon">🔗</div><span id="t_social">Social Connect</span></div>
+      </div>
+      <div class="notice" id="t_staffNotice" style="margin-top:12px;margin-bottom:0">
+        AI and social connectors are locked for visitors. Only Marketers and Admins can use them.
+      </div>
+    </div>
+
+    <!-- ADMIN PANEL -->
+    <div id="adminPanel" class="admin-panel hidden">
+      <h3 id="t_adminTitle">⚙ Admin Settings</h3>
+
+      <label id="t_lblPromoText">Promo Banner Text</label>
+      <input id="editPromoText" placeholder="e.g. New guide: How to check a lender" />
+      <label id="t_lblPromoUrl">Promo Banner URL</label>
+      <input id="editPromoUrl" placeholder="https://..." />
+
+      <label id="t_lblTagline">Tagline</label><input id="editTagline" />
+      <label id="t_lblAnnTitle">Announcement Title</label><input id="editAnnTitle" />
+      <label id="t_lblAnnDesc">Announcement Description</label><textarea id="editAnnDesc"></textarea>
+      <label id="t_lblDisclaimer">Legal Disclaimer</label><textarea id="editDisclaimer"></textarea>
+      <label id="t_lblTg">Telegram URL</label><input id="editTg" />
+      <label id="t_lblWa">WhatsApp URL</label><input id="editWa" />
+      <label id="t_lblShare">Share URL</label><input id="editShare" />
+
+      <h3 style="margin-top:14px;font-size:13px">Products (with Promo URL)</h3>
+      <div id="productEditList"></div>
+      <button class="action-btn" style="margin-top:10px" onclick="addProductRow()">+ Add Product</button>
+      <button class="save-btn" onclick="saveSettings()" id="t_saveSettings">💾 Save Settings</button>
+    </div>
+  </div>
+
+  <div id="bottomNav" class="bottom-nav hidden">
+    <button class="nav-item active" onclick="goToDashboard()">🏠</button>
+    <button class="nav-item" onclick="openCatalog()">🛍️</button>
+    <button class="nav-plus" onclick="openContactCare()">+</button>
+    <button class="nav-item" onclick="openLinkList()">🔗</button>
+    <button class="nav-item" onclick="openProfile()">👤</button>
+  </div>
+</div>
+
+<div id="modalOverlay" class="overlay hidden">
+  <div class="modal">
+    <div class="modal-head">
+      <h3 id="modalTitle">Title</h3>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+</body>
+</html>
