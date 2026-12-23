@@ -1,8 +1,0 @@
-/*
- * Supabase config for Worldwide Loan & Marketing Hub.
- * Copy this file to config.js (gitignored) and add your keys.
- * Get them from: Supabase Dashboard → Project Settings → API
- */
-
-window.SUPABASE_URL = 'https://https://wofldnztfkkrlngwwjiy.supabase.co'
-window.SUPABASE_ANON_KEY = sb_publishable_ccSrtJT3vl354x9TRTf9eg_bfN6ZoL1
