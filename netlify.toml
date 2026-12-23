@@ -1,6 +1,6 @@
 [build]
   publish = "."
-  command = ""
+  command = "printf \"window.SUPABASE_URL='%s';window.SUPABASE_ANON_KEY='%s';\" \"$SUPABASE_URL\" \"$SUPABASE_ANON_KEY\" > config.js"
 
 [[headers]]
   for = "/*"
