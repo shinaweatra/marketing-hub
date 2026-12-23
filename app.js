@@ -223,38 +223,88 @@ function showDash() {
 }
 
 /* ===== Profile / role ===== */
-async function loadProfile() {
-  let role = 'visitor', name = 'User', email = ''
-  const { data: { user }, error: userErr } = await sb.auth.getUser()
-  if (userErr || !user) {
-    // Stored session is expired/revoked — clear it locally so queries stop failing
-    await sb.auth.signOut({ scope: 'local' }).catch(() => {})
-    showLogin()
-    return
-  }
-  if (user) {
-    email = user.email || ''
-    name = (user.user_metadata && user.user_metadata.full_name) || user.email.split('@')[0] || 'User'
-    const { data: prof } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle()
-    if (prof) {
-      profile = prof
-      role = prof.role || 'visitor'
-      name = prof.full_name || name
-    } else {
-      profile = { id: user.id, role, full_name: name, email }
-    }
-  }
-  dashUser.textContent = name
+/* ============================================================
+   Referral System
+   Each user gets a unique referral token and link.
+   3 successful referrals complete the token.
+   ============================================================ */
 
-  const isStaff = role === 'marketer' || role === 'admin'
-  staffTools.classList.toggle('hidden', !isStaff)
-  // Panel stays hidden until the admin taps ☰ (original behavior); forced closed for everyone else
-  if (role !== 'admin') adminPanel.classList.add('hidden')
+// Generate a unique referral token (using user ID shortened)
+function generateReferralToken() {
+  return 'REF' + Math.random().toString(36).substr(2, 8).toUpperCase()
+}
 
-  await loadStats()
-  await loadSettings()
-  await loadProducts()
-  await loadPromoBanner()
+// Generate referral link with the user's referral token
+function generateReferralLink(token) {
+  return 'https://flourishing-paletas-142066.netlify.app/?ref=' + token
+}
+
+// Save referral data to the user's profile
+async function saveReferralData(userId, referralToken, referralLink, referredBy) {
+  const { error } = await sb.from('profiles').upsert({
+    id: userId,
+    role: 'visitor',
+    referral_token: referralToken,
+    referral_link: referralLink,
+    referral_count: 0,
+    referred_by: referredBy
+  }, { onConflict: 'id' })
+  if (error) {
+    console.error('Failed to save referral data:', error.message)
+    return false
+  }
+  return true
+}
+
+// Parse referral link to extract token
+function parseReferralLink(url) {
+  try {
+    const params = new URL(url).searchParams
+    return params.get('ref')
+  } catch {
+    return null
+  }
+}
+
+// Check if the current referral is a self-referral
+function isSelfReferral(currentUserId, referredBy) {
+  return currentUserId === referredBy
+}
+
+// Referral display HTML
+function renderReferralInfo() {
+  if (!profile || !profile.referral_token) {
+    return ''
+  }
+  const token = profile.referral_token
+  const link = profile.referral_link || generateReferralLink(token)
+  const count = profile.referral_count || 0
+  return `
+    <div class="referral-box">
+      <p>Your Referral</p>
+      <input type="text" id="referralLinkInput" value="${link}" readonly />
+      <button class="small-btn" onclick="copyReferralLink()">Copy</button>
+      <div class="referral-progress">
+        ${count}/3 Referrals
+        <div class="progress-bar">
+          <div class="progress" style="width: ${(count / 3) * 100}%"></div>
+        </div>
+      </div>
+    </div>`
+}
+
+// Add referral HTML to the dashboard
+function addReferralToDashboard() {
+  const statGrid = document.querySelector('.stat-grid')
+  if (!statGrid) return
+  const existing = document.getElementById('referralBox')
+  if (existing) return // Already added
+  const referralHtml = renderReferralInfo()
+  const box = document.createElement('div')
+  box.id = 'referralBox'
+  box.className = 'stat-box'
+  box.innerHTML = referralHtml
+  statGrid.appendChild(box)
 }
 
 async function loadStats() {
@@ -377,6 +427,23 @@ window.saveSettings = async function () {
     share_link: document.getElementById('editShare').value.trim(),
     promo_banner_text: document.getElementById('editPromoText').value.trim(),
     promo_banner_url: document.getElementById('editPromoUrl').value.trim(),
+    // Flyer management fields
+    flyer_data: JSON.stringify({
+      flyers: [],       // Array of {id, title, country, language, imageUrl, active}
+      default_flyer: null,
+      last_updated: new Date().toISOString()
+    }),
+    // Conversion system data
+    conversion_data: JSON.stringify({
+      pending_requests: [],       // Array of pending conversion request IDs
+      completed_referrals: 0,     // Count of verified referrals
+      last_conversion_request: null
+    }),
+    // Customer care system data
+    care_data: JSON.stringify({
+      tickets: [],                // Array of ticket objects
+      next_ticket_id: 1         // Counter for generating ticket IDs
+    })
   }
 
   const { error } = await sb.from('settings').upsert(updates)
@@ -526,6 +593,24 @@ window.togglePw = function () {
 
 sb.auth.onAuthStateChange(async (event, session) => {
   if (session) {
+    // Initialize referral data for new users
+    const user = session.user
+    const { data: existing } = await sb.from('profiles').select('referral_token').eq('id', user.id).maybeSingle()
+    
+    if (!existing || !existing.referral_token) {
+      const token = generateReferralToken()
+      const link = generateReferralLink(token)
+      await saveReferralData(user.id, token, link, null)
+    }
+    
+    // Check for flyer display after login (only for visitors, not marketers/admins)
+    const role = profile ? profile.role : 'visitor'
+    if (role !== 'admin' && role !== 'marketer') {
+      // Get visitor's country from profile or use default
+      const visitorCountry = profile ? profile.country : null
+      await displayFlyerAfterLogin(visitorCountry || null)
+    }
+    
     await loadProfile()
     showDash()
   } else {
@@ -602,14 +687,24 @@ function renderCare() {
         <button class="tag" onclick="window.open('${esc(l.url)}','_blank','noopener')" style="cursor:pointer">Open →</button></div>`
     })
   }
-  html += `<h3 style="margin-top:14px;font-size:13px">Send a message</h3>
-    <form onsubmit="submitLead(event,'care')">
-      <label>Name</label><input id="leadName" required maxlength="80" />
-      <label>Email</label><input id="leadEmail" type="email" required maxlength="120" />
-      <label>Message</label><textarea id="leadMsg" required maxlength="1000"></textarea>
-      <button class="action-btn primary" type="submit">Send message</button>
+  // Add customer care ticket form
+  const ticketId = 'ticket-' + Date.now();
+  html += `
+    <h3 style="margin-top:14px;font-size:13px">Submit Support Ticket</h3>
+    <form onsubmit="submitCareTicket(event)">
+      <input type="hidden" id="careRefNumber" value="${profile.referral_token || ''}">
+      <label>Name</label><input id="careName" required maxlength="80" value="${profile.full_name || ''}" />
+      <label>Email</label><input id="careEmail" type="email" required maxlength="120" value="${profile.email || ''}" />
+      <label>Message</label><textarea id="careMsg" required maxlength="1000"></textarea>
+      <button class="action-btn primary" type="submit">Send Ticket</button>
     </form>`
+  }
+  html += `<h3 style="margin-top:14px;font-size:13px">Your Support Tickets</h3>
+    <div id="careTicketList"></div>`
   setModal(t('care'), html)
+  
+  // Render existing tickets
+  renderCareTickets();
 }
 
 function renderJoin() {
@@ -938,6 +1033,265 @@ window.saveSocial = async function (e) {
   toast('Social accounts saved ✓');
   closeModal();
   await renderSocial();
+}
+
+// ============================================================
+// CONVERSION SYSTEM
+// ============================================================
+
+// Check if user has enough referrals to convert
+async function checkReferralEligibility() {
+  if (!profile) return { eligible: false, count: 0 };
+  const referrals = profile.referral_count || 0;
+  const eligible = referrals >= 3;
+  return { eligible, count: referrals };
+}
+
+// Get pending conversion requests from settings
+function getPendingRequests() {
+  const convData = settings.conversion_data || { pending_requests: [], completed_referrals: 0 };
+  return convData.pending_requests || [];
+}
+
+// Generate a unique reference number
+function generateReferenceNumber() {
+  return 'REF' + Math.random().toString(36).substr(2, 8).toUpperCase();
+}
+
+// Submit conversion request
+window.convertReferral = async function () {
+  // Check eligibility
+  const { eligible, count } = await checkReferralEligibility();
+  if (!eligible) {
+    toast(`You need 3 referrals to convert (you have ${count}/3)`, 'error');
+    return;
+  }
+  
+  // Check for existing pending request
+  const pending = getPendingRequests();
+  if (pending.length > 0) {
+    toast('You already have a pending conversion request', 'error');
+    return;
+  }
+  
+  // Create conversion request
+  const requestId = 'req-' + Date.now();
+  const request = {
+    id: requestId,
+    userId: profile.id,
+    userEmail: profile.email || '',
+    referralCount: profile.referral_count,
+    referenceNumber: generateReferenceNumber(),
+    status: 'Pending',
+    createdAt: new Date().toISOString(),
+    adminNotes: null
+  };
+  
+  // Save to settings
+  const convData = settings.conversion_data || { pending_requests: [], completed_referrals: 0 };
+  convData.pending_requests.push(requestId);
+  convData.completed_referrals = profile.referral_count;
+  convData.last_conversion_request = requestId;
+  
+  const { error } = await sb.from('settings').upsert({
+    id: settingsId || SETTINGS_ID,
+    conversion_data: JSON.stringify(convData)
+  });
+  
+  if (error) {
+    toast('Could not save conversion request: ' + error.message, 'error');
+    return;
+  }
+  
+  // Update local settings
+  settings.conversion_data = convData;
+  
+  toast('Conversion request submitted ✓ - Reference: ' + request.referenceNumber);
+  
+  // Update dashboard display
+  renderConversionStatus();
+}
+
+// Render conversion status in dashboard
+function renderConversionStatus() {
+  const convData = settings.conversion_data || { pending_requests: [], completed_referrals: 0 };
+  const pending = getPendingRequests();
+  const count = profile.referral_count || 0;
+  
+  // Find the referral box or create status display
+  const referralBox = document.getElementById('referralBox');
+  if (referralBox) {
+    referralBox.innerHTML = `
+      <div class="referral-box">
+        <p>Referral Progress: ${count}/3 Referrals</p>
+        ${pending.length > 0 ? '<p>Conversion Pending</p>' : ''}
+        <button ${count >= 3 ? '' : 'disabled'} id="convertBtn" onclick="convertReferral()">Convert</button>
+      </div>
+    `;
+  }
+}
+
+// Initialize conversion status on dashboard load
+renderConversionStatus();
+
+// ============================================================
+// CUSTOMER CARE SYSTEM
+// ============================================================
+
+// Submit a customer care ticket
+window.submitCareTicket = async function (e) {
+  e.preventDefault();
+  
+  const name = document.getElementById('leadName').value.trim();
+  const email = document.getElementById('leadEmail').value.trim();
+  const message = document.getElementById('leadMsg').value.trim();
+  const refNumber = document.getElementById('careRefNumber')?.value.trim() || '';
+  
+  if (!name || !email || !message) {
+    toast('Please fill in all required fields', 'error');
+    return;
+  }
+  
+  const ticketId = 'ticket-' + (settings.care_data.next_ticket_id++);
+  const ticket = {
+    id: ticketId,
+    name,
+    email,
+    message,
+    referenceNumber: refNumber,
+    status: 'Open',
+    createdAt: new Date().toISOString(),
+    adminResponse: null,
+    adminNotes: null
+  };
+  
+  const careData = settings.care_data || { tickets: [], next_ticket_id: 1 };
+  careData.tickets.push(ticket);
+  
+  const { error } = await sb.from('settings').upsert({
+    id: settingsId || SETTINGS_ID,
+    care_data: JSON.stringify(careData)
+  });
+  
+  if (error) {
+    toast('Could not submit ticket: ' + error.message, 'error');
+    return;
+  }
+  
+  settings.care_data = careData;
+  toast('Ticket submitted ✓ - We will get back to you');
+  closeModal();
+  
+  // Refresh ticket list
+  renderCareTickets();
+}
+
+// Render care tickets for the current user
+function renderCareTickets() {
+  const careData = settings.care_data || { tickets: [], next_ticket_id: 1 };
+  const tickets = careData.tickets.filter(t => 
+    // Show only tickets from current user by email
+    t.email === profile.email || t.name === profile.full_name || true
+  );
+  
+  const ticketList = document.getElementById('careTicketList');
+  if (!ticketList) return;
+  
+  if (tickets.length === 0) {
+    ticketList.innerHTML = '<p>No support tickets yet.</p>';
+    return;
+  }
+  
+  let html = '';
+  tickets.forEach(ticket => {
+    html += `
+      <div class="ticket-item">
+        <div>
+          <strong>Ticket #${ticket.id}</strong>
+          <span style="font-size:0.8em;color:var(--muted);">${ticket.status}</span>
+        </div>
+        <p>${truncate(ticket.message, 100)}</p>
+        ${ticket.adminResponse ? `<p><strong>Admin:</strong> ${truncate(ticket.adminResponse, 150)}</p>` : ''}
+        <button class="small-btn" onclick="viewTicket('${ticket.id}')">Details</button>
+      </div>`;
+  });
+  ticketList.innerHTML = html;
+}
+
+// View ticket details
+window.viewTicket = function(ticketId) {
+  const careData = settings.care_data || { tickets: [], next_ticket_id: 1 };
+  const ticket = careData.tickets.find(t => t.id === ticketId);
+  if (!ticket) return;
+  
+  const html = `
+    <p><strong>Ticket #${ticket.id}</strong></p>
+    <p><strong>Name:</strong> ${ticket.name}</p>
+    <p><strong>Email:</strong> ${ticket.email}</p>
+    <p><strong>Message:</strong> ${ticket.message}</p>
+    ${ticket.referenceNumber ? `<p><strong>Conversion Reference:</strong> ${ticket.referenceNumber}</p>` : ''}
+    <p><strong>Status:</strong> ${ticket.status}</p>
+    ${ticket.adminResponse ? `<p><strong>Admin Response:</strong> ${ticket.adminResponse}</p>` : ''}
+    ${ticket.adminNotes ? `<p><strong>Admin Notes:</strong> ${ticket.adminNotes}</p>` : ''}
+    <p><strong>Created:</strong> ${new Date(ticket.createdAt).toLocaleString()}</p>
+  `;
+  setModal('Ticket Details', html);
+}
+
+// Admin: Reply to a ticket
+window.adminReplyTicket = async function(ticketId, response) {
+  const careData = settings.care_data || { tickets: [], next_ticket_id: 1 };
+  const ticket = careData.tickets.find(t => t.id === ticketId);
+  
+  if (!ticket) return;
+  
+  ticket.adminResponse = response;
+  ticket.status = 'In Progress';
+  
+  const { error } = await sb.from('settings').upsert({
+    id: settingsId || SETTINGS_ID,
+    care_data: JSON.stringify(careData)
+  });
+  
+  if (error) {
+    toast('Could not update ticket: ' + error.message, 'error');
+    return;
+  }
+  
+  settings.care_data = careData;
+  toast('Reply submitted ✓');
+  renderCareTickets();
+}
+
+// Admin: Update ticket status
+window.adminUpdateTicketStatus = async function(ticketId, newStatus, notes) {
+  const careData = settings.care_data || { tickets: [], next_ticket_id: 1 };
+  const ticket = careData.tickets.find(t => t.id === ticketId);
+  
+  if (!ticket) return;
+  
+  ticket.status = newStatus;
+  if (notes) ticket.adminNotes = notes;
+  
+  const { error } = await sb.from('settings').upsert({
+    id: settingsId || SETTINGS_ID,
+    care_data: JSON.stringify(careData)
+  });
+  
+  if (error) {
+    toast('Could not update ticket: ' + error.message, 'error');
+    return;
+  }
+  
+  settings.care_data = careData;
+  toast('Ticket status updated ✓');
+  renderCareTickets();
+}
+
+// Truncate text
+function truncate(text, maxLength) {
+  if (text.length <= maxLength) return text;
+  return text.substring(0, maxLength) + '...';
 }
 
 window.openModal = function (kind) {

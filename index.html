@@ -87,6 +87,7 @@
       <div class="stat-box"><span id="t_statProducts">Products</span><b id="statProducts">0</b></div>
       <div class="stat-box"><span id="t_statCampaigns">Campaigns</span><b id="statCampaigns">0</b></div>
       <div class="stat-box"><span id="t_statLeads">Leads</span><b id="statLeads">0</b></div>
+      <div class="stat-box" id="referralBox"></div>
     </div>
 
     <div class="card-section">
@@ -139,6 +140,34 @@
       <label id="t_lblTg">Telegram URL</label><input id="editTg" />
       <label id="t_lblWa">WhatsApp URL</label><input id="editWa" />
       <label id="t_lblShare">Share URL</label><input id="editShare" />
+
+      <h3 style="margin-top:14px;font-size:13px">Flyer Management</h3>
+      <div id="flyerManagement">
+        <div class="flyer-form">
+          <input type="text" id="flyerTitle" placeholder="Flyer title" />
+          <select id="flyerCountry">
+            <option value="">Select country</option>
+            <option value="NG">Nigeria</option>
+            <option value="GH">Ghana</option>
+            <option value="FR">France</option>
+            <option value="DE">Germany</option>
+            <option value="BR">Brazil</option>
+            <option value="ES">Spain</option>
+            <option value="US">United States</option>
+          </select>
+          <select id="flyerLanguage">
+            <option value="">Select language</option>
+            <option value="en">English</option>
+            <option value="fr">French</option>
+            <option value="de">German</option>
+            <option value="pt">Portuguese</option>
+            <option value="es">Spanish</option>
+          </select>
+          <input type="text" id="flyerImageUrl" placeholder="Flyer image URL" />
+          <button class="action-btn small-btn" onclick="addFlyer()">Add Flyer</button>
+        </div>
+        <div id="flyerList"></div>
+      </div>
 
       <h3 style="margin-top:14px;font-size:13px">Products (with Promo URL)</h3>
       <div id="productEditList"></div>
