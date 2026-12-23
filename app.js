@@ -227,8 +227,8 @@ async function loadProfile() {
   let role = 'visitor', name = 'User', email = ''
   const { data: { user }, error: userErr } = await sb.auth.getUser()
   if (userErr || !user) {
-    // Stored session is expired/revoked — clear it so queries stop failing
-    await sb.auth.signOut().catch(() => {})
+    // Stored session is expired/revoked — clear it locally so queries stop failing
+    await sb.auth.signOut({ scope: 'local' }).catch(() => {})
     showLogin()
     return
   }
@@ -728,18 +728,74 @@ window.renderAI = function () {
 }
 
 window.renderSocial = function () {
-  let html = `<p><b>No social accounts are connected.</b></p>
-    <p style="margin-top:8px">Social Connect needs each platform's API credentials (Facebook/Instagram/TikTok developer apps). None are configured, so nothing can be published from here yet.</p>
-    <p style="margin-top:8px;color:var(--muted)">Sharing works today — use the Share buttons in Follow / Contact Us.</p>`
+  let html = ''
   const links = []
-  if (settings.telegram) links.push({ label: 'Telegram', url: settings.telegram })
-  if (settings.whatsapp) links.push({ label: 'WhatsApp', url: settings.whatsapp })
-  if (settings.share_link) links.push({ label: 'Share link', url: settings.share_link })
-  links.forEach(l => {
-    html += `<div class="info-row"><div class="info-left"><div><b>${l.label}</b><small style="word-break:break-all">${esc(l.url)}</small></div></div>
-      <button class="tag" onclick="window.open('${esc(l.url)}','_blank','noopener')" style="cursor:pointer">Open →</button></div>`
-  })
+
+  // Show configured links first
+  if (settings.telegram) {
+    links.push({ label: 'Telegram', url: settings.telegram, icon: '✈' })
+  }
+  if (settings.whatsapp) {
+    links.push({ label: 'WhatsApp', url: settings.whatsapp, icon: '💬' })
+  }
+  if (settings.share_link) {
+    links.push({ label: 'Share link', url: settings.share_link, icon: '🔗' })
+  }
+
+  // If no links configured, show admin form to add them
+  if (!links.length) {
+    // Only show admin form if user is admin
+    const isAdmin = profile && profile.role === 'admin'
+    html = `<p><b>Social Media Connector</b></p>
+      ${isAdmin ? '<p style="margin-top:8px">Configure your social links below. These will appear in "Follow / Contact Us" and enable sharing.</p>' : ''}
+      ${isAdmin ? '<form onsubmit="saveSocial(event)">' : ''}
+      ${isAdmin ? '<div class="info-row"><label>Telegram URL</label><input id="socialTg" required maxlength="200" /></div>' : ''}
+      ${isAdmin ? '<div class="info-row"><label>WhatsApp URL</label><input id="socialWa" required maxlength="200" /></div>' : ''}
+      ${isAdmin ? '<div class="info-row"><label>Share URL (website)</label><input id="socialShare" required maxlength="200" /></div>' : ''}
+      ${isAdmin ? '<button class="action-btn primary" type="submit">Save Social Links</button>' : ''}
+      ${isAdmin ? '</form>' : ''}
+      ${isAdmin ? '<p style="margin-top:8px;color:var(--muted)">After saving, refresh "Follow / Contact Us" to see links.</p>' : ''}
+      ${isAdmin ? '<p style="margin-top:8px;color:var(--muted)">Or use the admin settings form to update these values.</p>' : ''}`
+  } else {
+    // Show existing links
+    html = '<p style="margin-bottom:10px">Configured social links:</p>'
+    links.forEach(l => {
+      html += `<div class="info-row"><div class="info-left"><div class="info-icon">${l.icon}</div>
+        <div><b>${l.label}</b><small style="word-break:break-all">${esc(l.url)}</small></div></div>
+        <button class="tag" onclick="window.open('${esc(l.url)}','_blank','noopener')" style="cursor:pointer">Open →</button></div>`
+    })
+    html += '<p style="margin-top:8px;color:var(--muted)">Use the Admin Settings to update or add more social links.</p>'
+  }
+
   setModal(t('social'), html)
+}
+
+// New function to save social links
+window.saveSocial = async function (e) {
+  e.preventDefault()
+  const tg = document.getElementById('socialTg').value.trim()
+  const wa = document.getElementById('socialWa').value.trim()
+  const share = document.getElementById('socialShare').value.trim()
+
+  const { error } = await sb.from('settings').upsert({
+    id: SETTINGS_ID,
+    telegram: tg,
+    whatsapp: wa,
+    share_link: share,
+  })
+
+  if (error) {
+    toast('Could not save social links: ' + error.message, 'error')
+    return
+  }
+
+  // Update local settings object
+  settings = Object.assign({}, settings, { telegram: tg, whatsapp: wa, share_link: share })
+  document.getElementById('brandTag').textContent = settings.tagline || t('brandTag')
+
+  toast('Social links saved ✓')
+  closeModal()
+  await renderSocial()
 }
 
 window.openModal = function (kind) {
@@ -786,17 +842,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('DOMContentLoaded', async () => {
   applyLang()
   const { data: { session } } = await sb.auth.getSession()
-  if (session) {
-    // Verify the session is actually valid before loading data (avoids 401/403 noise)
-    const { data: { user }, error } = await sb.auth.getUser()
-    if (error || !user) {
-      await sb.auth.signOut().catch(() => {})
-      showLogin()
-      return
-    }
-    await loadProfile()
-    showDash()
-  } else {
-    showLogin()
-  }
+  // If a session exists, onAuthStateChange (INITIAL_SESSION) runs loadProfile(),
+  // which verifies the token and clears dead sessions. Only handle the no-session case here.
+  if (!session) showLogin()
 })
