@@ -225,7 +225,13 @@ function showDash() {
 /* ===== Profile / role ===== */
 async function loadProfile() {
   let role = 'visitor', name = 'User', email = ''
-  const { data: { user } } = await sb.auth.getUser()
+  const { data: { user }, error: userErr } = await sb.auth.getUser()
+  if (userErr || !user) {
+    // Stored session is expired/revoked — clear it so queries stop failing
+    await sb.auth.signOut().catch(() => {})
+    showLogin()
+    return
+  }
   if (user) {
     email = user.email || ''
     name = (user.user_metadata && user.user_metadata.full_name) || user.email.split('@')[0] || 'User'
@@ -780,6 +786,17 @@ document.addEventListener('keydown', e => {
 document.addEventListener('DOMContentLoaded', async () => {
   applyLang()
   const { data: { session } } = await sb.auth.getSession()
-  if (session) { await loadProfile(); showDash() }
-  else { showLogin() }
+  if (session) {
+    // Verify the session is actually valid before loading data (avoids 401/403 noise)
+    const { data: { user }, error } = await sb.auth.getUser()
+    if (error || !user) {
+      await sb.auth.signOut().catch(() => {})
+      showLogin()
+      return
+    }
+    await loadProfile()
+    showDash()
+  } else {
+    showLogin()
+  }
 })
