@@ -240,20 +240,68 @@ function generateReferralLink(token) {
 }
 
 // Save referral data to the user's profile
-async function saveReferralData(userId, referralToken, referralLink, referredBy) {
-  const { error } = await sb.from('profiles').upsert({
-    id: userId,
-    role: 'visitor',
-    referral_token: referralToken,
-    referral_link: referralLink,
-    referral_count: 0,
-    referred_by: referredBy
-  }, { onConflict: 'id' })
-  if (error) {
-    console.error('Failed to save referral data:', error.message)
-    return false
+// ONLY fills missing referral fields. Never overwrites an existing role or referral_count.
+async function ensureReferralData(userId) {
+  const { data: existing, error: readErr } = await sb
+    .from('profiles')
+    .select('id, role, referral_token, referral_link, referral_count, referred_by')
+    .eq('id', userId)
+    .maybeSingle()
+
+  if (readErr) {
+    console.error('[auth] referral profile read error:', readErr.message)
+    return { ok: false, error: readErr }
   }
-  return true
+
+  // If profile row does not exist, do NOT auto-create it here.
+  // Profile creation/role assignment is managed by the database/admin.
+  if (!existing) {
+    console.warn('[auth] no profile row found for user:', userId)
+    return { ok: false, missing: true }
+  }
+
+  // If referral token already exists, nothing to do.
+  if (existing.referral_token) {
+    return { ok: true, profile: existing }
+  }
+
+  const token = generateReferralToken()
+  const link = generateReferralLink(token)
+  const { error: updateErr } = await sb
+    .from('profiles')
+    .update({ referral_token: token, referral_link: link })
+    .eq('id', userId)
+
+  if (updateErr) {
+    console.error('[auth] referral token update error:', updateErr.message)
+    return { ok: false, error: updateErr }
+  }
+  return { ok: true }
+}
+
+// Load user profile from Supabase profiles table.
+// Accepts userId explicitly to avoid scope issues.
+// Returns { ok, profile, error, missing } - does NOT silently downgrade roles.
+async function loadProfile(userId) {
+  console.log('[auth] loadProfile start', { userId })
+  const { data: profileData, error } = await sb
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle()
+
+  if (error) {
+    console.error('[auth] loadProfile error:', error.message, error)
+    return { ok: false, error }
+  }
+  if (!profileData) {
+    console.warn('[auth] loadProfile: no profile row for user', userId)
+    return { ok: false, missing: true }
+  }
+
+  profile = profileData
+  console.log('[auth] loadProfile ok', { id: profileData.id, role: profileData.role })
+  return { ok: true, profile: profileData }
 }
 
 // Parse referral link to extract token
@@ -537,10 +585,16 @@ window.handleLogin = async function (e) {
   if (pw.length < 6) { showAuth('Password must be at least 6 characters.', true); return }
   const orig = btn ? btn.textContent : ''
   if (btn) { btn.disabled = true; btn.textContent = 'Signing in…' }
-  const { error } = await sb.auth.signInWithPassword({ email, password: pw })
+  console.log('[auth] signInWithPassword start', { email })
+  const { data, error } = await sb.auth.signInWithPassword({ email, password: pw })
   if (btn) { btn.disabled = false; btn.textContent = orig }
-  if (error) { showAuth(error.message, true); return }
-  // onAuthStateChange switches to the dashboard
+  if (error) {
+    console.error('[auth] signInWithPassword error:', error.message, error)
+    showAuth(error.message, true)
+    return
+  }
+  console.log('[auth] signInWithPassword success', { userId: data?.user?.id, hasSession: !!data?.session })
+  // onAuthStateChange handles the redirect to dashboard.
 }
 
 window.handleRegister = async function (e) {
@@ -586,25 +640,79 @@ window.togglePw = function () {
   else { inp.type = 'password'; btn.textContent = '👁' }
 }
 
-sb.auth.onAuthStateChange(async (event, session) => {
-  if (session) {
-    // Initialize referral data for new users
-    const user = session.user
-    const { data: existing } = await sb.from('profiles').select('referral_token').eq('id', user.id).maybeSingle()
-    
-    if (!existing || !existing.referral_token) {
-      const token = generateReferralToken()
-      const link = generateReferralLink(token)
-      await saveReferralData(user.id, token, link, null)
-    }
-    
-    // Load profile FIRST before any role-dependent decisions
-    await loadProfile()
-    
-    showDash()
-  } else {
-    showLogin()
+// Handle signed-in state outside the auth callback to avoid Supabase auth-lock deadlocks.
+let _authHandling = false
+async function handleSignedIn(session) {
+  if (_authHandling) {
+    console.log('[auth] handleSignedIn skipped (already handling)')
+    return
   }
+  _authHandling = true
+  try {
+    const user = session.user
+    console.log('[auth] signed in', { userId: user.id, email: user.email, event: session._event || 'n/a' })
+
+    // Ensure referral token exists without overwriting role/count.
+    const refResult = await ensureReferralData(user.id)
+    if (!refResult.ok) {
+      if (refResult.missing) {
+        console.error('[auth] profile missing for authenticated user')
+        profile = null
+        await sb.auth.signOut()
+        showAuth('Your account profile was not found. Please contact support.', true)
+        showLogin()
+        return
+      }
+      if (refResult.error) {
+        console.error('[auth] profile read failed', refResult.error.message)
+        profile = null
+        await sb.auth.signOut()
+        showAuth('Could not load your profile: ' + (refResult.error.message || 'unknown error'), true)
+        showLogin()
+        return
+      }
+    }
+
+    // Load profile before any role-dependent decisions.
+    const result = await loadProfile(user.id)
+    if (!result.ok) {
+      profile = null
+      const msg = result.missing
+        ? 'Your account profile was not found. Please contact support.'
+        : 'Could not load your profile: ' + ((result.error && result.error.message) || 'unknown error')
+      console.error('[auth] profile load failed', msg)
+      await sb.auth.signOut()
+      showAuth(msg, true)
+      showLogin()
+      return
+    }
+
+    showDash()
+  } catch (err) {
+    console.error('[auth] handleSignedIn error:', err)
+    profile = null
+    showAuth('Sign-in error: ' + (err && err.message ? err.message : 'unknown error'), true)
+    showLogin()
+  } finally {
+    _authHandling = false
+  }
+}
+
+sb.auth.onAuthStateChange((event, session) => {
+  console.log('[auth] onAuthStateChange', { event, hasSession: !!session, userId: session?.user?.id })
+  // Defer async work to avoid Supabase auth-lock deadlocks.
+  setTimeout(() => {
+    if (session) {
+      handleSignedIn(session).catch(err => {
+        console.error('[auth] handleSignedIn unhandled error:', err)
+        showAuth('Sign-in error: ' + (err && err.message ? err.message : 'unknown error'), true)
+        showLogin()
+      })
+    } else {
+      profile = null
+      showLogin()
+    }
+  }, 0)
 })
 
 /* ===== Dashboard actions ===== */
@@ -687,7 +795,6 @@ function renderCare() {
       <label>Message</label><textarea id="careMsg" required maxlength="1000"></textarea>
       <button class="action-btn primary" type="submit">Send Ticket</button>
     </form>`
-  }
   html += `<h3 style="margin-top:14px;font-size:13px">Your Support Tickets</h3>
     <div id="careTicketList"></div>`
   setModal(t('care'), html)
