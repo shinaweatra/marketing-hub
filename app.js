@@ -216,10 +216,50 @@ function showLogin() {
   bottomNav.classList.add('hidden')
 }
 
+function currentRole() {
+  return (profile && profile.role) ? profile.role : 'visitor'
+}
+function isAdmin() { return currentRole() === 'admin' }
+function isMarketer() { return currentRole() === 'marketer' }
+function canUseAdsCampaigns() { return isAdmin() || isMarketer() }
+function canUseAdminTools() { return isAdmin() }
+
+function applyRoleUI() {
+  const role = currentRole()
+  const staffTools = document.getElementById('staffTools')
+  const adsItem = document.getElementById('toolAds')
+  const campItem = document.getElementById('toolCampaigns')
+  const aiItem = document.getElementById('toolAI')
+  const socialItem = document.getElementById('toolSocial')
+  const adminOnlyTools = document.getElementById('adminOnlyTools')
+
+  // Marketing tools card: only marketer/admin. Customers/visitors must not see it.
+  if (staffTools) staffTools.classList.toggle('hidden', !canUseAdsCampaigns())
+
+  // Marketer: Ads + Campaigns only. Admin: Ads + Campaigns visible here too.
+  if (adsItem) adsItem.classList.toggle('hidden', !canUseAdsCampaigns())
+  if (campItem) campItem.classList.toggle('hidden', !canUseAdsCampaigns())
+
+  // AI Studio & Social Connect: admin only, and kept in admin area (not in marketer card).
+  if (aiItem) aiItem.classList.toggle('hidden', true)
+  if (socialItem) socialItem.classList.toggle('hidden', true)
+  if (adminOnlyTools) adminOnlyTools.classList.toggle('hidden', !isAdmin())
+
+  // Admin panel button stays visible but action is guarded; panel itself stays hidden unless opened.
+  const adminPanel = document.getElementById('adminPanel')
+  if (adminPanel && !isAdmin()) adminPanel.classList.add('hidden')
+
+  // Hide bottom-nav "+" contact care? no, it's customer-authorized. Keep as-is.
+  // Also hide any staff notice for non-staff; card is hidden anyway.
+  const notice = document.getElementById('t_staffNotice')
+  if (notice) notice.classList.toggle('hidden', !isAdmin())
+}
+
 function showDash() {
   viewLogin.classList.add('hidden')
   viewDash.classList.remove('hidden')
   bottomNav.classList.remove('hidden')
+  applyRoleUI()
   // Render referral info safely when profile is available.
   try {
     const referralBox = document.getElementById('referralBox')
@@ -500,6 +540,7 @@ window.deleteProduct = async function (id) {
 }
 
 window.saveSettings = async function () {
+  if (!isAdmin()) { toast('Admin access only', 'error'); return; }
   syncProductInputs()
   const btn = document.getElementById('saveSettingsBtn')
   const origText = btn ? btn.textContent : ''
@@ -1051,7 +1092,8 @@ window.submitLead = async function (e, source) {
 }
 
 window.renderAI = function () {
-  const isAdminOrMarketer = profile && (profile.role === 'admin' || profile.role === 'marketer')
+  if (!canUseAdminTools()) { toast('Not authorized.', 'error'); closeModal(); return; }
+  const isAdminOrMarketer = isAdmin()
   const hasProvider = settings.ai_provider && settings.ai_provider !== 'none'
   const providerStatus = hasProvider ? `Connected: ${settings.ai_provider}` : 'Not configured'
 
@@ -1075,7 +1117,7 @@ window.renderAI = function () {
         </select>
       </div>`
   } else {
-    html += '<p style="color:var(--muted)">AI Studio available to Marketers and Admins only.</p>'
+    html += '<p style="color:var(--muted)">AI Studio is available to Administrators only.</p>'
   }
 
   // Flyer Generator
@@ -1619,6 +1661,7 @@ function renderAccountSelector(accounts) {
 }
 
 window.renderSocial = function () {
+  if (!canUseAdminTools()) { toast('Not authorized.', 'error'); closeModal(); return; }
   let html = ''
   const links = []
 
@@ -1742,6 +1785,7 @@ window.clearAllAccounts = async function() {
 
 // Save social accounts (called from form submission)
 window.saveSocial = async function (e) {
+  if (!isAdmin()) { toast('Admin access only', 'error'); return; }
   e.preventDefault()
   
   const tg = document.getElementById('socialTg').value.trim();
@@ -2055,6 +2099,13 @@ function truncate(text, maxLength) {
 }
 
 window.openModal = function (kind) {
+  // Role guards (UI hiding is not enough).
+  if ((kind === 'ads' || kind === 'campaigns') && !canUseAdsCampaigns()) {
+    toast('Not authorized.', 'error'); return;
+  }
+  if ((kind === 'ai' || kind === 'social') && !canUseAdminTools()) {
+    toast('Not authorized.', 'error'); return;
+  }
   switch (kind) {
     case 'catalog': renderCatalog(); break
     case 'info': renderSiteInfo(); break
@@ -2081,10 +2132,10 @@ window.openCatalog = function () { openModal('catalog') }
 window.openInfo = function () { openModal('info') }
 window.openContactCare = function () { openModal('care') }
 window.openRecruit = function () { openModal('join') }
-window.openAds = function () { openModal('ads') }
-window.openCampaigns = function () { openModal('campaigns') }
-window.openAIStudio = function () { openModal('ai') }
-window.openSocial = function () { openModal('social') }
+window.openAds = function () { if (!canUseAdsCampaigns()) { toast('Not authorized.', 'error'); return; } openModal('ads') }
+window.openCampaigns = function () { if (!canUseAdsCampaigns()) { toast('Not authorized.', 'error'); return; } openModal('campaigns') }
+window.openAIStudio = function () { if (!canUseAdminTools()) { toast('Not authorized.', 'error'); return; } openModal('ai') }
+window.openSocial = function () { if (!canUseAdminTools()) { toast('Not authorized.', 'error'); return; } openModal('social') }
 
 /* Modal dismiss: overlay click + Escape key */
 document.addEventListener('click', e => {

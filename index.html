@@ -112,21 +112,29 @@
     </div>
 
     <div class="card-section" id="staffTools">
-      <div class="section-head"><h3 id="t_staffTools">Marketing Tools (Marketer / Admin)</h3></div>
+      <div class="section-head"><h3 id="t_staffTools">Marketing Tools</h3></div>
       <div class="quick-grid">
-        <div class="quick-item" onclick="openAds()"><div class="quick-icon">📣</div><span id="t_ads">Ads</span></div>
-        <div class="quick-item" onclick="openCampaigns()"><div class="quick-icon">🎯</div><span id="t_campaigns">Campaigns</span></div>
-        <div class="quick-item" onclick="openAIStudio()"><div class="quick-icon">🤖</div><span id="t_ai">AI Studio</span></div>
-        <div class="quick-item" onclick="openSocial()"><div class="quick-icon">🔗</div><span id="t_social">Social Connect</span></div>
+        <div class="quick-item" id="toolAds" onclick="openAds()"><div class="quick-icon">📢</div><span id="t_ads">Ads</span></div>
+        <div class="quick-item" id="toolCampaigns" onclick="openCampaigns()"><div class="quick-icon">🎯</div><span id="t_campaigns">Campaigns</span></div>
+        <div class="quick-item hidden" id="toolAI" onclick="openAIStudio()"><div class="quick-icon">🤖</div><span id="t_ai">AI Studio</span></div>
+        <div class="quick-item hidden" id="toolSocial" onclick="openSocial()"><div class="quick-icon">🔗</div><span id="t_social">Social Connect</span></div>
       </div>
-      <div class="notice" id="t_staffNotice" style="margin-top:12px;margin-bottom:0">
-        AI and social connectors are locked for visitors. Only Marketers and Admins can use them.
+      <div class="notice hidden" id="t_staffNotice" style="margin-top:12px;margin-bottom:0">
+        Admin-only tools are available in Admin Settings.
       </div>
     </div>
 
     <!-- ADMIN PANEL -->
     <div id="adminPanel" class="admin-panel hidden">
       <h3 id="t_adminTitle">⚙ Admin Settings</h3>
+
+      <div id="adminOnlyTools" class="admin-only-tools">
+        <h3 style="margin-top:4px;font-size:13px">Admin Tools</h3>
+        <div class="quick-grid" style="margin-bottom:10px">
+          <div class="quick-item" id="adminToolAI" onclick="openAIStudio()"><div class="quick-icon">🤖</div><span>AI Studio</span></div>
+          <div class="quick-item" id="adminToolSocial" onclick="openSocial()"><div class="quick-icon">🔗</div><span>Social Connect</span></div>
+        </div>
+      </div>
 
       <label id="t_lblPromoText">Promo Banner Text</label>
       <input id="editPromoText" placeholder="e.g. New guide: How to check a lender" />
