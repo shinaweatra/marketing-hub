@@ -220,6 +220,18 @@ function showDash() {
   viewLogin.classList.add('hidden')
   viewDash.classList.remove('hidden')
   bottomNav.classList.remove('hidden')
+  // Render referral info safely when profile is available.
+  try {
+    const referralBox = document.getElementById('referralBox')
+    if (referralBox && profile) {
+      if (!referralBox.querySelector('.referral-info')) {
+        referralBox.innerHTML = '<div class="referral-info">' + renderReferralInfo() + '</div>'
+      }
+      if (typeof renderConversionStatus === 'function') renderConversionStatus()
+    }
+  } catch (e) {
+    console.warn('[ui] referral render warning:', e && e.message ? e.message : e)
+  }
 }
 
 /* ===== Profile / role ===== */
@@ -566,25 +578,40 @@ async function loadPromoBanner() {
 }
 
 window.openPromoBanner = function () {
-  if (settings.promo_banner_url) {
-    window.open(settings.promo_banner_url, '_blank', 'noopener')
+  const url = normalizeExternalUrl(settings.promo_banner_url)
+  if (url) {
+    window.open(url, '_blank', 'noopener')
   } else {
     toast('No promo link configured yet')
   }
 }
 
+function normalizeExternalUrl(url) {
+  const raw = String(url || '').trim()
+  if (!raw) return ''
+  if (/^https?:\/\//i.test(raw)) return raw
+  if (/^mailto:/i.test(raw) || /^tel:/i.test(raw)) return raw
+  if (/^wa\.me\//i.test(raw) || /^t\.me\//i.test(raw) || /^telegram\.me\//i.test(raw)) return 'https://' + raw
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)) return 'mailto:' + raw
+  if (/^\+?[\d\s\-()]{7,}$/.test(raw)) return 'https://wa.me/' + raw.replace(/[^\d]/g, '')
+  return 'https://' + raw.replace(/^\/+/, '')
+}
+
 window.openPromoLink = function (type) {
   const key = type === 'share' ? 'share_link' : type
-  const url = settings[key]
-  if (url) window.open(url, '_blank', 'noopener')
-  else toast('Link not configured yet — an admin can add it in Admin Settings')
+  const url = normalizeExternalUrl(settings[key])
+  if (url) {
+    window.open(url, '_blank', 'noopener')
+  } else {
+    toast('Link not configured yet - an admin can add it in Admin Settings')
+  }
 }
 
 window.openLinkList = function () {
   const links = [
-    { label: t('followTg'), url: settings.telegram, icon: '✈' },
-    { label: t('followWa'), url: settings.whatsapp, icon: '💬' },
-    { label: t('followShare'), url: settings.share_link, icon: '🔗' }
+    { label: t('followTg'), url: normalizeExternalUrl(settings.telegram), icon: 'TG' },
+    { label: t('followWa'), url: normalizeExternalUrl(settings.whatsapp), icon: 'WA' },
+    { label: t('followShare'), url: normalizeExternalUrl(settings.share_link), icon: 'Share' }
   ].filter(l => l.url)
 
   let html = '<p style="margin-bottom:10px">Tap a link to open:</p>'
@@ -602,7 +629,6 @@ window.openLinkList = function () {
   document.getElementById('modalBody').innerHTML = html
   document.getElementById('modalOverlay').classList.remove('hidden')
 }
-
 /* ===== Auth handlers ===== */
 window.handleLogin = async function (e) {
   e.preventDefault()
@@ -1792,27 +1818,40 @@ window.convertReferral = async function () {
   renderConversionStatus();
 }
 
-// Render conversion status in dashboard
+// Render conversion status in dashboard (safe: no-op until profile/session is ready)
 function renderConversionStatus() {
+  if (!profile) return;
   const convData = settings.conversion_data || { pending_requests: [], completed_referrals: 0 };
-  const pending = getPendingRequests();
+  const pending = typeof getPendingRequests === 'function' ? getPendingRequests() : [];
   const count = profile.referral_count || 0;
-  
-  // Find the referral box or create status display
+
   const referralBox = document.getElementById('referralBox');
-  if (referralBox) {
-    referralBox.innerHTML = `
-      <div class="referral-box">
-        <p>Referral Progress: ${count}/3 Referrals</p>
-        ${pending.length > 0 ? '<p>Conversion Pending</p>' : ''}
+  if (!referralBox) return;
+
+  // Preserve the real referral info UI; only add/update conversion status.
+  const existingInfo = referralBox.querySelector('.referral-info');
+  if (!existingInfo) {
+    // If the real referral UI wasn't rendered yet, render it safely.
+    const infoHtml = typeof renderReferralInfo === 'function' ? renderReferralInfo() : '';
+    referralBox.innerHTML = infoHtml || '';
+  }
+
+  let statusEl = referralBox.querySelector('.conversion-status');
+  if (!statusEl) {
+    statusEl = document.createElement('div');
+    statusEl.className = 'conversion-status';
+    referralBox.appendChild(statusEl);
+  }
+  statusEl.innerHTML = `
+      <div style="margin-top:8px">
+        <p style="margin:0 0 6px 0">Referral Progress: ${count}/3 Referrals</p>
+        ${pending.length > 0 ? '<p style="margin:0 0 6px 0">Conversion Pending</p>' : ''}
         <button ${count >= 3 ? '' : 'disabled'} id="convertBtn" onclick="convertReferral()">Convert</button>
       </div>
     `;
-  }
 }
 
-// Initialize conversion status on dashboard load
-renderConversionStatus();
+// NOTE: do not run at top-level; profile/DOM may not be ready. Called after sign-in/dashboard render.
 
 // ============================================================
 // CUSTOMER CARE SYSTEM
