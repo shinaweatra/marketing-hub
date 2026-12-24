@@ -254,11 +254,20 @@ async function ensureReferralData(userId) {
     return { ok: false, error: readErr }
   }
 
-  // If profile row does not exist, do NOT auto-create it here.
-  // Profile creation/role assignment is managed by the database/admin.
+  // If profile row does not exist, attempt a minimal self-create (own row only).
+  // RLS must allow: insert where auth.uid() = id. Role defaults to 'visitor'.
+  // (Admin role must be assigned in DB; we never elevate from client side.)
   if (!existing) {
-    console.warn('[auth] no profile row found for user:', userId)
-    return { ok: false, missing: true }
+    console.warn('[auth] no profile row found for user, attempting minimal self-create:', userId)
+    const { error: insErr } = await sb
+      .from('profiles')
+      .insert({ id: userId, role: 'visitor' })
+    if (insErr) {
+      console.error('[auth] profile self-create failed:', insErr.message, insErr)
+      return { ok: false, missing: true, error: insErr }
+    }
+    console.log('[auth] minimal profile row created for user:', userId)
+    return { ok: true, profile: { id: userId, role: 'visitor' } }
   }
 
   // Best-effort: initialize referral token only if the schema supports it.
