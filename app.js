@@ -503,8 +503,11 @@ window.saveSettings = async function () {
   syncProductInputs()
   const btn = document.getElementById('saveSettingsBtn')
   const origText = btn ? btn.textContent : ''
-  if (btn) { btn.disabled = true; btn.textContent = 'Saving…' }
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving...' }
 
+  // Only save fields that exist in the Admin Settings form.
+  // Do NOT include care_data/conversion_data here: those columns may not exist in the live DB,
+  // and resetting them would erase existing records.
   const updates = {
     id: settingsId || SETTINGS_ID,
     tagline: document.getElementById('editTagline').value.trim(),
@@ -515,26 +518,20 @@ window.saveSettings = async function () {
     whatsapp: document.getElementById('editWa').value.trim(),
     share_link: document.getElementById('editShare').value.trim(),
     promo_banner_text: document.getElementById('editPromoText').value.trim(),
-    promo_banner_url: document.getElementById('editPromoUrl').value.trim(),
-    // Flyer management fields REMOVED
-    // Conversion system data
-    conversion_data: JSON.stringify({
-      pending_requests: [],       // Array of pending conversion request IDs
-      completed_referrals: 0,     // Count of verified referrals
-      last_conversion_request: null
-    }),
-    // Customer care system data
-    care_data: JSON.stringify({
-      tickets: [],                // Array of ticket objects
-      next_ticket_id: 1         // Counter for generating ticket IDs
-    })
+    promo_banner_url: document.getElementById('editPromoUrl').value.trim()
   }
 
-  const { error } = await sb.from('settings').upsert(updates)
-  if (error) {
-    if (btn) { btn.disabled = false; btn.textContent = origText }
-    toast('Settings save failed: ' + error.message, 'error')
-    return
+  let { error } = await sb.from('settings').upsert(updates)
+  // Backward-compatible retry: if live schema is missing a column, remove it and retry once.
+  if (error && /Could not find .* column|column .* does not exist/i.test(error.message || '')) {
+    const missing = (error.message || '').match(/'([^']+)' column/)?.[1] || (error.message || '').match(/column "([^"]+)"/i)?.[1]
+    if (missing && Object.prototype.hasOwnProperty.call(updates, missing)) {
+      console.warn('[settings] retrying save without missing column:', missing)
+      const retry = Object.assign({}, updates)
+      delete retry[missing]
+      ;({ error } = await sb.from('settings').upsert(retry))
+      if (!error) Object.assign(updates, retry)
+    }
   }
   settings = Object.assign({}, settings, updates)
   document.getElementById('brandTag').textContent = updates.tagline || t('brandTag')
