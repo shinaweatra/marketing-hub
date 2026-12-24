@@ -603,15 +603,18 @@ sb.auth.onAuthStateChange(async (event, session) => {
       await saveReferralData(user.id, token, link, null)
     }
     
+    // Load profile FIRST before any role-dependent decisions
+    await loadProfile()
+    
     // Check for flyer display after login (only for visitors, not marketers/admins)
+    // Now profile is loaded, so role is accurate
     const role = profile ? profile.role : 'visitor'
     if (role !== 'admin' && role !== 'marketer') {
-      // Get visitor's country from profile or use default
+      // Get visitor's country from profile
       const visitorCountry = profile ? profile.country : null
       await displayFlyerAfterLogin(visitorCountry || null)
     }
     
-    await loadProfile()
     showDash()
   } else {
     showLogin()
