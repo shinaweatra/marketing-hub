@@ -250,24 +250,27 @@ async function ensureReferralData(userId) {
     .maybeSingle()
 
   if (readErr) {
-    console.error('[auth] profile read error:', readErr.message)
+    console.error('[auth] profile read error:', readErr)
     return { ok: false, error: readErr }
   }
 
-  // If profile row does not exist, attempt a minimal self-create (own row only).
-  // RLS must allow: insert where auth.uid() = id. Role defaults to 'visitor'.
-  // (Admin role must be assigned in DB; we never elevate from client side.)
+  console.log('[auth] profile select result', { userId, found: !!existing, row: existing })
+
+  // If profile row does not exist or is not visible under RLS, attempt minimal self-create.
+  // This only works if DB policy allows authenticated users to insert their own row.
   if (!existing) {
-    console.warn('[auth] no profile row found for user, attempting minimal self-create:', userId)
-    const { error: insErr } = await sb
+    console.warn('[auth] no profile row visible for user, attempting minimal self-create:', userId)
+    const { data: inserted, error: insErr } = await sb
       .from('profiles')
       .insert({ id: userId, role: 'visitor' })
+      .select('id, role')
+      .maybeSingle()
     if (insErr) {
-      console.error('[auth] profile self-create failed:', insErr.message, insErr)
+      console.error('[auth] profile self-create failed:', insErr)
       return { ok: false, missing: true, error: insErr }
     }
-    console.log('[auth] minimal profile row created for user:', userId)
-    return { ok: true, profile: { id: userId, role: 'visitor' } }
+    console.log('[auth] minimal profile row created for user:', inserted || { id: userId, role: 'visitor' })
+    return { ok: true, profile: inserted || { id: userId, role: 'visitor' } }
   }
 
   // Best-effort: initialize referral token only if the schema supports it.
@@ -676,43 +679,61 @@ async function handleSignedIn(session) {
   _authHandling = true
   try {
     const user = session.user
-    console.log('[auth] signed in', { userId: user.id, email: user.email, event: session._event || 'n/a' })
+    console.log('[auth] signed in', { userId: user.id, email: user.email })
+
+    // Confirm the client has an authenticated session before profile queries.
+    const { data: sessionData, error: sessionErr } = await sb.auth.getSession()
+    const activeSession = (sessionData && sessionData.session) ? sessionData.session : session
+    console.log('[auth] session check', {
+      hasSession: !!(sessionData && sessionData.session),
+      sessionUserId: sessionData?.session?.user?.id || null,
+      sessionError: sessionErr ? sessionErr.message : null
+    })
+
+    // Ensure the client uses this session for PostgREST/RLS requests.
+    // Only set if getSession() didn't return a usable session.
+    if (!(sessionData && sessionData.session) && activeSession?.access_token && activeSession?.refresh_token) {
+      const { error: setErr } = await sb.auth.setSession({
+        access_token: activeSession.access_token,
+        refresh_token: activeSession.refresh_token
+      })
+      if (setErr) console.warn('[auth] setSession warning:', setErr.message)
+      else console.log('[auth] session applied to client')
+    }
 
     // Ensure referral token exists without overwriting role/count.
     const refResult = await ensureReferralData(user.id)
+    console.log('[auth] ensureReferralData result', refResult)
     if (!refResult.ok) {
-      if (refResult.missing) {
-        console.error('[auth] profile missing for authenticated user')
-        profile = null
-        await sb.auth.signOut()
-        showAuth('Your account profile was not found. Please contact support.', true)
-        showLogin()
-        return
-      }
-      if (refResult.error) {
-        console.error('[auth] profile read failed', refResult.error.message)
-        profile = null
-        await sb.auth.signOut()
-        showAuth('Could not load your profile: ' + (refResult.error.message || 'unknown error'), true)
-        showLogin()
-        return
-      }
-    }
-
-    // Load profile before any role-dependent decisions.
-    const result = await loadProfile(user.id)
-    if (!result.ok) {
+      const errMsg = refResult.error ? (refResult.error.message || refResult.error.code || 'unknown error') : 'profile not found'
+      const msg = refResult.missing
+        ? 'Your account profile was not found or could not be read. Please contact support. (' + errMsg + ')'
+        : 'Could not load your profile: ' + errMsg
+      console.error('[auth] ensureReferralData failed', { refResult, errMsg })
       profile = null
-      const msg = result.missing
-        ? 'Your account profile was not found. Please contact support.'
-        : 'Could not load your profile: ' + ((result.error && result.error.message) || 'unknown error')
-      console.error('[auth] profile load failed', msg)
       await sb.auth.signOut()
       showAuth(msg, true)
       showLogin()
       return
     }
 
+    // Load profile before any role-dependent decisions.
+    const result = await loadProfile(user.id)
+    console.log('[auth] loadProfile result', result)
+    if (!result.ok) {
+      const errMsg = result.error ? (result.error.message || result.error.code || 'unknown error') : 'profile not found'
+      const msg = result.missing
+        ? 'Your account profile was not found or could not be read. Please contact support. (' + errMsg + ')'
+        : 'Could not load your profile: ' + errMsg
+      console.error('[auth] profile load failed', { result, errMsg })
+      profile = null
+      await sb.auth.signOut()
+      showAuth(msg, true)
+      showLogin()
+      return
+    }
+
+    console.log('[auth] login complete, showing dashboard', { role: profile?.role, id: profile?.id })
     showDash()
   } catch (err) {
     console.error('[auth] handleSignedIn error:', err)
