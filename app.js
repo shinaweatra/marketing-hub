@@ -232,27 +232,26 @@ function applyRoleUI() {
   const aiItem = document.getElementById('toolAI')
   const socialItem = document.getElementById('toolSocial')
   const adminOnlyTools = document.getElementById('adminOnlyTools')
-
-  // Marketing tools card: only marketer/admin. Customers/visitors must not see it.
-  if (staffTools) staffTools.classList.toggle('hidden', !canUseAdsCampaigns())
-
-  // Marketer: Ads + Campaigns only. Admin: Ads + Campaigns visible here too.
-  if (adsItem) adsItem.classList.toggle('hidden', !canUseAdsCampaigns())
-  if (campItem) campItem.classList.toggle('hidden', !canUseAdsCampaigns())
-
-  // AI Studio & Social Connect: admin only, and kept in admin area (not in marketer card).
-  if (aiItem) aiItem.classList.toggle('hidden', true)
-  if (socialItem) socialItem.classList.toggle('hidden', true)
-  if (adminOnlyTools) adminOnlyTools.classList.toggle('hidden', !isAdmin())
-
-  // Admin panel button stays visible but action is guarded; panel itself stays hidden unless opened.
   const adminPanel = document.getElementById('adminPanel')
-  if (adminPanel && !isAdmin()) adminPanel.classList.add('hidden')
 
-  // Hide bottom-nav "+" contact care? no, it's customer-authorized. Keep as-is.
-  // Also hide any staff notice for non-staff; card is hidden anyway.
+  // Remove unauthorized tools from DOM (not just hide).
+  if (!canUseAdsCampaigns()) {
+    if (adsItem) adsItem.remove();
+    if (campItem) campItem.remove();
+  }
+  // AI Studio/Social Connect must never appear in marketer/visitor marketing-tools card.
+  if (aiItem) aiItem.remove();
+  if (socialItem) socialItem.remove();
+
+  // Marketing tools card: only marketer/admin (Ads/Campaigns). Visitors get nothing.
+  if (staffTools) staffTools.style.display = canUseAdsCampaigns() ? '' : 'none';
+
+  // Admin-only tools area (AI Studio + Social Connect) is inside admin panel only.
+  if (adminOnlyTools) adminOnlyTools.style.display = isAdmin() ? '' : 'none';
+  if (adminPanel && !isAdmin()) adminPanel.classList.add('hidden');
+
   const notice = document.getElementById('t_staffNotice')
-  if (notice) notice.classList.toggle('hidden', !isAdmin())
+  if (notice) notice.style.display = 'none';
 }
 
 function showDash() {
