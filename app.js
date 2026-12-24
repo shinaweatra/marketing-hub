@@ -881,13 +881,16 @@ function renderCare() {
 }
 
 function renderJoin() {
-  const html = `<p style="margin-bottom:10px">Send us your details and we'll get back to you.</p>
+  const safe = profile || {}
+  const html = `<p style="margin-bottom:10px">Apply to become a marketer. Your application will be reviewed by an administrator.</p>
     <form onsubmit="submitLead(event,'join')">
-      <label>Name</label><input id="leadName" required maxlength="80" />
-      <label>Email</label><input id="leadEmail" type="email" required maxlength="120" />
-      <label>Why do you want to join?</label><textarea id="leadMsg" maxlength="1000"></textarea>
+      <label>Name</label><input id="leadName" required maxlength="80" value="${esc(safe.full_name || '')}" />
+      <label>Email</label><input id="leadEmail" type="email" required maxlength="120" value="${esc(safe.email || '')}" />
+      <label>Phone / WhatsApp</label><input id="leadPhone" required maxlength="40" placeholder="e.g. +1234567890" />
+      <label>Why do you want to join?</label><textarea id="leadMsg" required maxlength="1000"></textarea>
       <button class="action-btn primary" type="submit">Submit application</button>
-    </form>`
+    </form>
+    <p style="margin-top:8px;color:var(--muted);font-size:12px">Status after submit: <strong>Pending admin review</strong>. You will remain a visitor until an administrator approves.</p>`
   setModal(t('join'), html)
 }
 
@@ -978,38 +981,74 @@ window.deleteCampaign = async function (id) {
 const DEFAULT_LEAD_LIMIT = 200;
 
 async function checkLeadLimit(source) {
-  const { data: { settings } } = await sb.from('settings').select('lead_limit').maybeSingle();
-  const limit = (settings && settings.lead_limit) || DEFAULT_LEAD_LIMIT;
-  
-  // Count current leads
-  const { count, error } = await sb.from('leads').select('*', { head: true, count: 'exact' });
-  if (error) { toast('Could not check lead count: ' + error.message, 'error'); return false; }
-  
-  if (count >= limit) {
-    const sourceName = source === 'care' ? 'Customer Care' : source === 'join' ? 'Join Team' : source;
-    toast(`Lead limit reached (${count}/${limit}) — ${sourceName} is currently full. Please try again later or contact admin.`, 'error');
-    return false;
+  let limit = DEFAULT_LEAD_LIMIT;
+  try {
+    const { data, error } = await sb.from('settings').select('lead_limit').maybeSingle();
+    if (!error && data && data.lead_limit) limit = data.lead_limit;
+    // If column doesn't exist or query fails, fall back to default (do not block submission).
+  } catch (_) {
+    // schema mismatch - use default
+  }
+
+  // Count current leads (best-effort; do not block on count failure)
+  try {
+    const { count, error } = await sb.from('leads').select('*', { head: true, count: 'exact' });
+    if (error) {
+      console.warn('[leads] count check failed, allowing submit:', error.message);
+      return true;
+    }
+    if ((count || 0) >= limit) {
+      const sourceName = source === 'care' ? 'Customer Care' : source === 'join' ? 'Join Team' : source;
+      toast(`Lead limit reached (${count}/${limit}) - ${sourceName} is currently full. Please try again later or contact admin.`, 'error');
+      return false;
+    }
+  } catch (e) {
+    console.warn('[leads] limit check error, allowing submit:', e && e.message ? e.message : e);
   }
   return true;
 }
 
 window.submitLead = async function (e, source) {
   e.preventDefault()
-  
+  if (e.target && e.target.dataset && e.target.dataset.submitting === '1') return;
+
   // Check lead limit first
   const allowed = await checkLeadLimit(source);
   if (!allowed) return;
-  
-  const name = document.getElementById('leadName').value.trim()
-  const email = document.getElementById('leadEmail').value.trim()
+
+  const name = (document.getElementById('leadName')?.value || '').trim()
+  const email = (document.getElementById('leadEmail')?.value || '').trim()
   const message = document.getElementById('leadMsg') ? document.getElementById('leadMsg').value.trim() : ''
+  const phone = document.getElementById('leadPhone') ? document.getElementById('leadPhone').value.trim() : ''
+  if (!name || !email) { toast('Please fill in name and email.', 'error'); return; }
+  if (source === 'join' && !message) { toast('Please add a short application message.', 'error'); return; }
+
   const btn = e.target.querySelector('button[type="submit"]')
   const orig = btn ? btn.textContent : ''
-  if (btn) { btn.disabled = true; btn.textContent = 'Sending…' }
-  const { error } = await sb.from('leads').insert({ name, email, message, source })
+  if (btn) { btn.disabled = true; btn.textContent = 'Sending...' }
+  if (e.target && e.target.dataset) e.target.dataset.submitting = '1';
+
+  const payload = { name, email, message, source }
+  // Include phone only when provided; retry without it if schema lacks the column.
+  if (phone) payload.phone = phone
+
+  let { error } = await sb.from('leads').insert(payload)
+  if (error && phone && /column .*phone/i.test(error.message || '')) {
+    const retry = { name, email, message, source }
+    const r2 = await sb.from('leads').insert(retry)
+    error = r2.error
+    if (!error) console.warn('[leads] phone column missing; saved application without phone')
+  }
+
   if (btn) { btn.disabled = false; btn.textContent = orig }
+  if (e.target && e.target.dataset) e.target.dataset.submitting = '0';
   if (error) { toast('Could not send: ' + error.message, 'error'); return }
-  toast('Sent ✓ — we will get back to you')
+
+  if (source === 'join') {
+    toast('Application submitted ✓ — awaiting administrator review.')
+  } else {
+    toast('Sent ✓ — we will get back to you')
+  }
   closeModal()
   await loadStats()
 }
