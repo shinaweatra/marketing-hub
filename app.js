@@ -427,12 +427,7 @@ window.saveSettings = async function () {
     share_link: document.getElementById('editShare').value.trim(),
     promo_banner_text: document.getElementById('editPromoText').value.trim(),
     promo_banner_url: document.getElementById('editPromoUrl').value.trim(),
-    // Flyer management fields
-    flyer_data: JSON.stringify({
-      flyers: [],       // Array of {id, title, country, language, imageUrl, active}
-      default_flyer: null,
-      last_updated: new Date().toISOString()
-    }),
+    // Flyer management fields REMOVED
     // Conversion system data
     conversion_data: JSON.stringify({
       pending_requests: [],       // Array of pending conversion request IDs
@@ -605,15 +600,6 @@ sb.auth.onAuthStateChange(async (event, session) => {
     
     // Load profile FIRST before any role-dependent decisions
     await loadProfile()
-    
-    // Check for flyer display after login (only for visitors, not marketers/admins)
-    // Now profile is loaded, so role is accurate
-    const role = profile ? profile.role : 'visitor'
-    if (role !== 'admin' && role !== 'marketer') {
-      // Get visitor's country from profile
-      const visitorCountry = profile ? profile.country : null
-      await displayFlyerAfterLogin(visitorCountry || null)
-    }
     
     showDash()
   } else {
