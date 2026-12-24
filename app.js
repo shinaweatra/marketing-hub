@@ -242,14 +242,15 @@ function generateReferralLink(token) {
 // Save referral data to the user's profile
 // ONLY fills missing referral fields. Never overwrites an existing role or referral_count.
 async function ensureReferralData(userId) {
+  // Read minimal profile fields first (schema-safe).
   const { data: existing, error: readErr } = await sb
     .from('profiles')
-    .select('id, role, referral_token, referral_link, referral_count, referred_by')
+    .select('id, role')
     .eq('id', userId)
     .maybeSingle()
 
   if (readErr) {
-    console.error('[auth] referral profile read error:', readErr.message)
+    console.error('[auth] profile read error:', readErr.message)
     return { ok: false, error: readErr }
   }
 
@@ -260,23 +261,39 @@ async function ensureReferralData(userId) {
     return { ok: false, missing: true }
   }
 
-  // If referral token already exists, nothing to do.
-  if (existing.referral_token) {
-    return { ok: true, profile: existing }
+  // Best-effort: initialize referral token only if the schema supports it.
+  // Do not block login if referral columns are missing.
+  try {
+    const { data: refRow, error: refReadErr } = await sb
+      .from('profiles')
+      .select('referral_token')
+      .eq('id', userId)
+      .maybeSingle()
+
+    if (refReadErr) {
+      // Missing column or RLS issue on optional referral fields: warn but don't block login.
+      console.warn('[auth] referral fields unavailable, skipping referral init:', refReadErr.message)
+      return { ok: true, profile: existing, referralSkipped: true }
+    }
+
+    if (refRow && !refRow.referral_token) {
+      const token = generateReferralToken()
+      const link = generateReferralLink(token)
+      const { error: updateErr } = await sb
+        .from('profiles')
+        .update({ referral_token: token, referral_link: link })
+        .eq('id', userId)
+
+      if (updateErr) {
+        console.warn('[auth] referral token update skipped:', updateErr.message)
+        // Don't block login for referral update failure.
+      }
+    }
+  } catch (e) {
+    console.warn('[auth] referral init skipped:', e && e.message ? e.message : e)
   }
 
-  const token = generateReferralToken()
-  const link = generateReferralLink(token)
-  const { error: updateErr } = await sb
-    .from('profiles')
-    .update({ referral_token: token, referral_link: link })
-    .eq('id', userId)
-
-  if (updateErr) {
-    console.error('[auth] referral token update error:', updateErr.message)
-    return { ok: false, error: updateErr }
-  }
-  return { ok: true }
+  return { ok: true, profile: existing }
 }
 
 // Load user profile from Supabase profiles table.
