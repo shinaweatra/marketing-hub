@@ -844,27 +844,31 @@ function renderSiteInfo() {
 
 function renderCare() {
   const links = []
-  if (settings.whatsapp) links.push({ label: 'WhatsApp', url: settings.whatsapp, icon: '💬' })
-  if (settings.telegram) links.push({ label: 'Telegram', url: settings.telegram, icon: '✈' })
-  if (settings.share_link) links.push({ label: 'Share', url: settings.share_link, icon: '🔗' })
+  const wa = normalizeExternalUrl(settings.whatsapp)
+  const tg = normalizeExternalUrl(settings.telegram)
+  const share = normalizeExternalUrl(settings.share_link)
+  if (wa) links.push({ label: 'WhatsApp', url: wa, icon: 'WA' })
+  if (tg) links.push({ label: 'Telegram', url: tg, icon: 'TG' })
+  if (share) links.push({ label: 'Share', url: share, icon: 'Link' })
   let html = '<p style="margin-bottom:10px">Contact customer care through any of these channels:</p>'
   if (!links.length) {
     html += '<p style="color:var(--muted)">No contact channels configured yet. An admin can add them in Admin Settings.</p>'
   } else {
     links.forEach(l => {
+      const u = esc(l.url)
       html += `<div class="info-row"><div class="info-left"><div class="info-icon">${l.icon}</div>
-        <div><b>${l.label}</b><small style="word-break:break-all">${esc(l.url)}</small></div></div>
-        <button class="tag" onclick="window.open('${esc(l.url)}','_blank','noopener')" style="cursor:pointer">Open →</button></div>`
+        <div><b>${esc(l.label)}</b><small style="word-break:break-all">${u}</small></div></div>
+        <button class="tag" onclick="window.open('${u}','_blank','noopener')" style="cursor:pointer">Open</button></div>`
     })
   }
   // Add customer care ticket form
-  const ticketId = 'ticket-' + Date.now();
+  const safeProfile = profile || {};
   html += `
     <h3 style="margin-top:14px;font-size:13px">Submit Support Ticket</h3>
     <form onsubmit="submitCareTicket(event)">
-      <input type="hidden" id="careRefNumber" value="${profile.referral_token || ''}">
-      <label>Name</label><input id="careName" required maxlength="80" value="${profile.full_name || ''}" />
-      <label>Email</label><input id="careEmail" type="email" required maxlength="120" value="${profile.email || ''}" />
+      <input type="hidden" id="careRefNumber" value="${esc(safeProfile.referral_token || '')}">
+      <label>Name</label><input id="careName" required maxlength="80" value="${esc(safeProfile.full_name || '')}" />
+      <label>Email</label><input id="careEmail" type="email" required maxlength="120" value="${esc(safeProfile.email || '')}" />
       <label>Message</label><textarea id="careMsg" required maxlength="1000"></textarea>
       <button class="action-btn primary" type="submit">Send Ticket</button>
     </form>`
@@ -1908,9 +1912,10 @@ window.submitCareTicket = async function (e) {
 // Render care tickets for the current user
 function renderCareTickets() {
   const careData = settings.care_data || { tickets: [], next_ticket_id: 1 };
-  const tickets = careData.tickets.filter(t => 
-    // Show only tickets from current user by email
-    t.email === profile.email || t.name === profile.full_name || true
+  const allTickets = Array.isArray(careData.tickets) ? careData.tickets : [];
+  const p = profile || {};
+  const tickets = allTickets.filter(t =>
+    (p.email && t.email === p.email) || (p.full_name && t.name === p.full_name)
   );
   
   const ticketList = document.getElementById('careTicketList');
