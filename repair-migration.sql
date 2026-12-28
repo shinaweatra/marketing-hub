@@ -75,12 +75,14 @@ create policy "public read settings" on public.settings for select using (true);
 create policy "admin write settings" on public.settings for all to authenticated
   using (public.is_admin()) with check (public.is_admin());
 
--- products: public read, staff (marketer/admin) writes
+-- products: public read, admin-only writes (marketers cannot edit the catalog)
 drop policy if exists "public read products" on public.products;
 drop policy if exists "auth manage products" on public.products;
+drop policy if exists "staff write products" on public.products;
+drop policy if exists "admin write products" on public.products;
 create policy "public read products" on public.products for select using (true);
-create policy "staff write products" on public.products for all to authenticated
-  using (public.is_staff()) with check (public.is_staff());
+create policy "admin write products" on public.products for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
 
 -- campaigns: public read, staff writes
 drop policy if exists "public read campaigns" on public.campaigns;
