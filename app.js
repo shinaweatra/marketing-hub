@@ -1769,6 +1769,7 @@ window.updateTgAccountDisplay = function() {
 
 // Replace the oldest account with a new one
 window.replaceOldestAccount = async function() {
+  if (!isAdmin()) { toast('Admin access only', 'error'); return; }
   const accounts = parseTelegramAccounts();
   // Show prompt to enter new account
   const newAcc = prompt('Enter replacement Telegram account:', '');
@@ -1798,6 +1799,7 @@ window.replaceOldestAccount = async function() {
 
 // Clear all accounts (log out effect)
 window.clearAllAccounts = async function() {
+  if (!isAdmin()) { toast('Admin access only', 'error'); return; }
   if (confirm('Clear all social accounts?')) {
     const { error } = await sb.from('settings').upsert({
       id: SETTINGS_ID,
