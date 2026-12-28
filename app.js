@@ -1070,7 +1070,7 @@ window.submitLead = async function (e, source) {
   if (phone) payload.phone = phone
 
   let { error } = await sb.from('leads').insert(payload)
-  if (error && phone && /column .*phone/i.test(error.message || '')) {
+  if (error && phone && /(phone.*column|column.*phone)/i.test(error.message || '')) {
     const retry = { name, email, message, source }
     const r2 = await sb.from('leads').insert(retry)
     error = r2.error
