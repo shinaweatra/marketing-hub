@@ -287,7 +287,8 @@ function generateReferralToken() {
 
 // Generate referral link with the user's referral token
 function generateReferralLink(token) {
-  return 'https://flourishing-paletas-142066.netlify.app/?ref=' + token
+  const base = window.location.origin + window.location.pathname
+  return base + '?ref=' + encodeURIComponent(token)
 }
 
 // Save referral data to the user's profile
@@ -419,6 +420,19 @@ function renderReferralInfo() {
         </div>
       </div>
     </div>`
+}
+
+// Copy the current user's referral URL.
+window.copyReferralLink = async function() {
+  const field = document.getElementById('referralLinkInput')
+  const value = field ? field.value : ''
+  if (!value) { toast('Referral link is not available yet.', 'error'); return }
+  try {
+    await navigator.clipboard.writeText(value)
+  } catch (_) {
+    if (field) { field.focus(); field.select(); document.execCommand('copy') }
+  }
+  toast('Referral link copied ✓')
 }
 
 // Add referral HTML to the dashboard
@@ -898,23 +912,18 @@ function renderCare() {
         <button class="tag" onclick="window.open('${u}','_blank','noopener')" style="cursor:pointer">Open</button></div>`
     })
   }
-  // Add customer care ticket form
+  // Store support enquiries in the existing leads table; do not write to
+  // care_data because that column is not part of the confirmed settings schema.
   const safeProfile = profile || {};
   html += `
-    <h3 style="margin-top:14px;font-size:13px">Submit Support Ticket</h3>
-    <form onsubmit="submitCareTicket(event)">
-      <input type="hidden" id="careRefNumber" value="${esc(safeProfile.referral_token || '')}">
-      <label>Name</label><input id="careName" required maxlength="80" value="${esc(safeProfile.full_name || '')}" />
-      <label>Email</label><input id="careEmail" type="email" required maxlength="120" value="${esc(safeProfile.email || '')}" />
-      <label>Message</label><textarea id="careMsg" required maxlength="1000"></textarea>
-      <button class="action-btn primary" type="submit">Send Ticket</button>
+    <h3 style="margin-top:14px;font-size:13px">Submit Support Enquiry</h3>
+    <form onsubmit="submitLead(event,'care')">
+      <label>Name</label><input id="leadName" required maxlength="80" value="${esc(safeProfile.full_name || '')}" />
+      <label>Email</label><input id="leadEmail" type="email" required maxlength="120" value="${esc(safeProfile.email || '')}" />
+      <label>Message</label><textarea id="leadMsg" required maxlength="1000"></textarea>
+      <button class="action-btn primary" type="submit">Send Enquiry</button>
     </form>`
-  html += `<h3 style="margin-top:14px;font-size:13px">Your Support Tickets</h3>
-    <div id="careTicketList"></div>`
-  setModal(t('care'), html)
-  
-  // Render existing tickets
-  renderCareTickets();
+  setModal(t('care'), html);
 }
 
 function renderJoin() {
@@ -1058,7 +1067,7 @@ window.submitLead = async function (e, source) {
   const message = document.getElementById('leadMsg') ? document.getElementById('leadMsg').value.trim() : ''
   const phone = document.getElementById('leadPhone') ? document.getElementById('leadPhone').value.trim() : ''
   if (!name || !email) { toast('Please fill in name and email.', 'error'); return; }
-  if (source === 'join' && !message) { toast('Please add a short application message.', 'error'); return; }
+  if ((source === 'join' || source === 'care') && !message) { toast('Please add a message.', 'error'); return; }
 
   const btn = e.target.querySelector('button[type="submit"]')
   const orig = btn ? btn.textContent : ''
@@ -1304,6 +1313,11 @@ async function generateAIFlyer() {
 // Regenerate AI Flyer
 window.regenerateAIFlyer = function() {
   generateAIFlyer()
+}
+
+// Regenerate AI Image
+window.regenerateAIImage = function() {
+  generateAIImage()
 }
 
 // Generate AI Image
