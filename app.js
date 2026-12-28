@@ -587,6 +587,11 @@ window.saveSettings = async function () {
       if (!error) Object.assign(updates, retry)
     }
   }
+  if (error) {
+    if (btn) { btn.disabled = false; btn.textContent = origText }
+    toast('Settings could not be saved: ' + error.message, 'error')
+    return
+  }
   settings = Object.assign({}, settings, updates)
   document.getElementById('brandTag').textContent = updates.tagline || t('brandTag')
 
@@ -1719,7 +1724,8 @@ window.renderSocial = function () {
       html += `<p>Select Telegram account:</p>
 <select id="tgAccountSelector" onchange="updateTgAccountDisplay()">
   ${renderAccountSelector(tgAccounts)}
-</select>`
+</select>
+<p id="tgUrlDisplay" style="margin:6px 0 10px;word-break:break-all">${esc(tgAccounts[0] || '')}</p>`
     }
     
     links.forEach(l => {
@@ -1746,7 +1752,7 @@ window.updateTgAccountDisplay = function() {
   const tgUrl = document.getElementById('tgUrlDisplay');
   if (tgUrl) {
     const accounts = parseTelegramAccounts();
-    tgUrl.textContent = accounts[idx] || '';
+    tgUrl.textContent = accounts[idx] || 'No account selected';
   }
 }
 
@@ -1754,11 +1760,12 @@ window.updateTgAccountDisplay = function() {
 window.replaceOldestAccount = async function() {
   const accounts = parseTelegramAccounts();
   // Show prompt to enter new account
-  const newAcc = prompt('Enter new Telegram account (or cancel to log out):', '');
+  const newAcc = prompt('Enter replacement Telegram account:', '');
   if (newAcc && newAcc.trim()) {
-    accounts.push(newAcc.trim()); // add new, will keep max 3 in saveSocial
-    // Update settings
-    const tg = accounts.join('\n');
+    accounts.shift();
+    accounts.push(newAcc.trim());
+    // Keep exactly the newest three accounts.
+    const tg = accounts.slice(-3).join('\n');
     const { error } = await sb.from('settings').upsert({
       id: SETTINGS_ID,
       telegram: tg,
@@ -1784,12 +1791,14 @@ window.clearAllAccounts = async function() {
     const { error } = await sb.from('settings').upsert({
       id: SETTINGS_ID,
       telegram: '',
+      whatsapp: '',
+      share_link: ''
     });
     if (error) {
       toast('Could not clear accounts: ' + error.message, 'error');
       return;
     }
-    settings = Object.assign({}, settings, { telegram: '' });
+    settings = Object.assign({}, settings, { telegram: '', whatsapp: '', share_link: '' });
     document.getElementById('brandTag').textContent = settings.tagline || t('brandTag');
     toast('Accounts cleared ✓');
     renderSocial();
