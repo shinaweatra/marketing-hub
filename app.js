@@ -233,6 +233,10 @@ function applyRoleUI() {
   const socialItem = document.getElementById('toolSocial')
   const adminOnlyTools = document.getElementById('adminOnlyTools')
   const adminPanel = document.getElementById('adminPanel')
+  const adminToggle = document.getElementById('adminToggle')
+
+  // Admin controls must not be visible to customers or marketers.
+  if (adminToggle) adminToggle.style.display = isAdmin() ? '' : 'none'
 
   // Remove unauthorized tools from DOM (not just hide).
   if (!canUseAdsCampaigns()) {
@@ -244,7 +248,10 @@ function applyRoleUI() {
   if (socialItem) socialItem.remove();
 
   // Marketing tools card: only marketer/admin (Ads/Campaigns). Visitors get nothing.
-  if (staffTools) staffTools.style.display = canUseAdsCampaigns() ? '' : 'none';
+  if (staffTools) {
+    staffTools.classList.toggle('hidden', !canUseAdsCampaigns())
+    staffTools.style.display = canUseAdsCampaigns() ? '' : 'none'
+  }
 
   // Admin-only tools area (AI Studio + Social Connect) is inside admin panel only.
   if (adminOnlyTools) adminOnlyTools.style.display = isAdmin() ? '' : 'none';
@@ -529,6 +536,7 @@ function syncProductInputs() {
 }
 
 window.addProductRow = function () {
+  if (!isAdmin()) { toast('Admin access only', 'error'); return; }
   products.push({ id: 'new-' + Date.now(), name: '', promo_url: '' })
   renderProductList()
   const rows = productEditList.querySelectorAll('[data-id]')
@@ -537,6 +545,7 @@ window.addProductRow = function () {
 }
 
 window.deleteProduct = async function (id) {
+  if (!isAdmin()) { toast('Admin access only', 'error'); return; }
   syncProductInputs()
   if (id.startsWith('new-')) {
     products = products.filter(p => p.id !== id)
@@ -1008,6 +1017,7 @@ function drawCampaigns() {
 
 window.saveCampaign = async function (e) {
   e.preventDefault()
+  if (!canUseAdsCampaigns()) { toast('Marketer or admin access only', 'error'); return; }
   const name = document.getElementById('campName').value.trim()
   const description = document.getElementById('campDesc').value.trim()
   const status = document.getElementById('campStatus').value
@@ -1019,6 +1029,7 @@ window.saveCampaign = async function (e) {
 }
 
 window.deleteCampaign = async function (id) {
+  if (!canUseAdsCampaigns()) { toast('Marketer or admin access only', 'error'); return; }
   if (!confirm('Delete this campaign?')) return
   const { error } = await sb.from('campaigns').delete().eq('id', id)
   if (error) { toast('Delete failed: ' + error.message, 'error'); return }
@@ -2066,6 +2077,7 @@ window.viewTicket = function(ticketId) {
 
 // Admin: Reply to a ticket
 window.adminReplyTicket = async function(ticketId, response) {
+  if (!isAdmin()) { toast('Admin access only', 'error'); return; }
   const careData = settings.care_data || { tickets: [], next_ticket_id: 1 };
   const ticket = careData.tickets.find(t => t.id === ticketId);
   
@@ -2091,6 +2103,7 @@ window.adminReplyTicket = async function(ticketId, response) {
 
 // Admin: Update ticket status
 window.adminUpdateTicketStatus = async function(ticketId, newStatus, notes) {
+  if (!isAdmin()) { toast('Admin access only', 'error'); return; }
   const careData = settings.care_data || { tickets: [], next_ticket_id: 1 };
   const ticket = careData.tickets.find(t => t.id === ticketId);
   
